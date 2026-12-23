@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { rtGetCampaignCharacters, type RtCampaignCharacter } from "../bridge/ddb-rt.js";
-import { DdbGameLogPump, summarizeRoll, type DdbGameLogMessage } from "../bridge/ddb-gamelog.js";
+import { DdbGameLogPump, summarizeRoll, type DdbGameLogMessage, type PumpStatus } from "../bridge/ddb-gamelog.js";
 import { RollBuffer, type BufferedRoll } from "../bridge/roll-buffer.js";
 import { text } from "./helpers.js";
 
@@ -114,19 +114,18 @@ export function registerDdbPumpTools(server: McpServer): void {
 
   server.tool(
     "ddb_poll_rolls",
-    "Drain dice rolls the pump has captured since a cursor. Returns each roll's seq (the cursor), a one-line summary, and the raw DDB game-log message (mirror its actual dice values when bridging — never re-roll). Pass the previous response's cursor as `after`; start with 0 (or omit) for everything buffered.",
+    "Drain dice rolls the pump has captured since a cursor. Returns each roll's seq (the cursor), a one-line summary, and the raw DDB game-log message (mirror its actual dice values when bridging — never re-roll). Pass the previous response's cursor as `after`; start with 0 (or omit) for everything buffered. The shape is the same with no pump running: pump.state is then \"stopped\" (start_ddb_roll_pump arms it), and rolls captured before the stop still drain. pump.state is lowercase: idle, connecting, connected, retrying, stopped.",
     {
       after: z.number().int().nonnegative().optional().describe("Return only rolls with seq > after. Use the `cursor` from the previous poll. Default 0."),
     },
     async ({ after }) => {
-      if (!pump) return text("Roll pump: not running — start_ddb_roll_pump first.");
       const cursor = after ?? 0;
       const rolls = buffer.since(cursor);
       // A cursor pointing before the eviction horizon means the caller polled too slowly
       // for the buffer cap — say so instead of silently skipping.
       const oldest = buffer.oldestSeq;
       const missed = oldest != null && cursor + 1 < oldest ? oldest - cursor - 1 : 0;
-      const s = pump.status();
+      const s: PumpStatus = pump?.status() ?? { state: "stopped", failures: 0, lastError: null };
       return text(JSON.stringify({
         rolls: rolls.map((r) => ({ seq: r.seq, receivedAt: r.receivedAt, summary: summarizeRoll(r.message), message: r.message })),
         cursor: buffer.lastSeq,

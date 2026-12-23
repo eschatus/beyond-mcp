@@ -9,6 +9,7 @@ const NAMED: Array<[RegExp, string]> = [
   [/&amp;/g, "&"], [/&lt;/g, "<"], [/&gt;/g, ">"], [/&quot;/g, '"'],
   [/&#39;/g, "'"], [/&rsquo;/g, "'"], [/&lsquo;/g, "'"],
   [/&nbsp;/g, " "], [/&mdash;/g, "—"], [/&ndash;/g, "–"],
+  [/&ldquo;/g, '"'], [/&rdquo;/g, '"'], [/&minus;/g, "−"], [/&hellip;/g, "…"],
 ];
 
 // String.fromCodePoint throws RangeError above 0x10FFFF, and a single malformed entity in one
@@ -28,4 +29,26 @@ export function decodeEntities(s: string): string {
   // strings, so both land on a plain space. Written as an escape, not a literal — an nbsp
   // in source is invisible to the next reader.
   return out.replace(/\u00a0/g, " ");
+}
+
+/**
+ * DDB description HTML → readable plain text. Block ends become newlines, so paragraphs and list
+ * items don't run together, and DDB's own inline markup is unwrapped to what the site displays:
+ * `[action]Opportunity Attack;Opportunity Attacks[/action]` → "Opportunity Attacks". A rollable is
+ * the other way round: `[rollable]+5;{…dice JSON…}[/rollable]` displays its first part.
+ */
+export function htmlToText(html: string | null | undefined): string {
+  if (!html) return "";
+  const plain = decodeEntities(
+    html
+      .replace(/\s+/g, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/t[dh]>/gi, " ")
+      .replace(/<\/(p|li|tr|h[1-6]|div|ul|ol|table)>/gi, "\n")
+      .replace(/<[^>]+>/g, ""),
+  );
+  return plain
+    .replace(/\[([a-z]+)\]([^[\]]*)\[\/\1\]/gi, (_, tag: string, body: string) =>
+      tag.toLowerCase() === "rollable" ? body.split(";")[0] : body.split(";").pop()!)
+    .split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
 }

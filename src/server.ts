@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerDdbTools } from "./tools/ddb.js";
+import { registerDdbSheetTools } from "./tools/ddbSheet.js";
 import { registerDdbPumpTools } from "./tools/ddbPump.js";
 import { registerDdbWriteTools, writesEnabled } from "./tools/ddbWrite.js";
 import { registerDdbHomebrewTools, registerDdbHomebrewReadTools } from "./tools/ddbHomebrew.js";
@@ -16,6 +17,7 @@ export function buildServer(): McpServer {
   const server = new McpServer({ name: "beyond-mcp", version: VERSION });
   registerMetaTools(server);   // ddb_ping — version/capability handshake
   registerDdbTools(server);
+  registerDdbSheetTools(server);
   registerDdbPumpTools(server);
   registerDdbHomebrewReadTools(server); // ddb_list_homebrew — a read, so always on
   // Write tools are opt-in: reads are always available, mutations only when the
