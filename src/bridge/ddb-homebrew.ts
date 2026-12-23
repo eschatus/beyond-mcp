@@ -25,7 +25,7 @@ import { rtSiteSession, rtGetHomebrewMonster, type SiteSession } from "./ddb-rt.
 
 export type { Asked } from "./ddb-homebrew-core.js";
 export { verifyEditForm } from "./ddb-homebrew-core.js";
-import { parseForm, setControl, controlById, type ParsedForm } from "./html-form.js";
+import { parseForm, setControl, controlById, type OptionValue, type ParsedForm } from "./html-form.js";
 import { DdbWriteError } from "./ddb-write.js";
 import { getPage, loadForm, submit, ajaxPost, verifyEditForm, deleteCreation, settle, SETTLE_DELAYS_MS, type Asked } from "./ddb-homebrew-core.js";
 
@@ -41,7 +41,7 @@ export const MONSTER_ENTITY_TYPE_ID = 779871897;
 export interface HomebrewMovement { type: string; speed: number; note?: string }
 export interface HomebrewSense { sense: string; note?: string }
 export interface HomebrewSkill { skill: string; value: number; additionalBonus?: number }
-export interface HomebrewLanguage { language: string; note?: string }
+export interface HomebrewLanguage { language: string | OptionValue; note?: string }   // { value } picks between repeated labels
 export type AbilityKey = "str" | "dex" | "con" | "int" | "wis" | "cha";
 export type SaveKey = "STR" | "DEX" | "CON" | "INT" | "WIS" | "CHA";
 
@@ -202,6 +202,16 @@ export function fillMonsterForm(form: ParsedForm, f: HomebrewMonsterFields, fres
 
 // --- sub-entries (movement / senses / skills / languages) ---
 
+// "Common" labels two options. 1 is the core language (ddb-monster-tables LANGUAGES), so the plain
+// label means that; the other stays reachable as { value: "179" }.
+const CORE_COMMON = "1";
+
+function languageChoice(form: ParsedForm, language: string | OptionValue): string | OptionValue {
+  if (typeof language !== "string" || language.trim().toLowerCase() !== "common") return language;
+  const core = controlById(form, "field-language").options.find((o) => o.value === CORE_COMMON && o.label === "Common");
+  return core ? { value: core.value } : language;
+}
+
 type SubKind = "movements" | "senses" | "skills" | "languages";
 
 interface SubformSpec<T> {
@@ -248,7 +258,7 @@ const SUBFORMS: { [K in SubKind]: SubformSpec<NonNullable<HomebrewMonsterFields[
     deletePath: (sub) => `/entity/language/${sub}/delete`,
     deleteLink: /href="\/entity\/language\/(\d+)\/delete"/g,
     fill: (form, l: HomebrewLanguage) => {
-      setControl(form, "field-language", l.language);
+      setControl(form, "field-language", languageChoice(form, l.language));
       if (l.note !== undefined) setControl(form, "field-note", l.note);
     },
   },
@@ -413,7 +423,7 @@ export async function createHomebrewMonster(f: HomebrewMonsterFields): Promise<H
     return { id, editUrl: `https://www.dndbeyond.com${editPath}`, raw };
   } catch (err) {
     const e = err instanceof DdbWriteError ? err : null;
-    throw new DdbWriteError(`ddb-homebrew: monster ${id} was created (${m[1]}), then: ${(err as Error).message}`, e?.status ?? 500, e?.detail ?? null);
+    throw new DdbWriteError(`ddb-homebrew: monster ${id} was created (${m[1]}), then: ${(err as Error).message} — it exists, so don't create it again: finish it with ddb_update_homebrew_monster (monsterId ${id}) or remove it with ddb_delete_homebrew_monster.`, e?.status ?? 500, e?.detail ?? null);
   }
 }
 
