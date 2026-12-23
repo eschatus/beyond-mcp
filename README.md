@@ -89,6 +89,7 @@ Call `ddb_ping` first — it reports the version and which capabilities this ins
 | `ddb_get_monster` | Compendium monster by name or numeric id. Default: compact HP / AC / CR. `full:true` returns the whole statblock — ability scores, speed, traits/actions/reactions, resistances/immunities, art URL. A name lookup prefers an exact case-insensitive match over the ranked search results. |
 | `ddb_list_campaigns` | Every campaign the account is in, as DM or player, with ids and player counts. |
 | `ddb_list_campaign_characters` | `{id, name}` roster for a campaign. |
+| `ddb_list_homebrew` | The account's own homebrew creations. |
 
 #### Which character read to use
 
@@ -130,6 +131,9 @@ Two details that matter to consumers:
 | `ddb_set_hp` | Set current and/or temp HP by absolute value — current clamped to `[0, max]`, omitted fields left alone. For "take 5 damage", read first, subtract, then set. |
 | `ddb_apply_condition` | Apply a 5e condition by name (exhaustion takes `level` 1–6). |
 | `ddb_remove_condition` | Remove one by name. |
+| `ddb_create_homebrew_{type}` | Create a private homebrew creation. `{type}` is `monster`, `spell`, `magic_item`, `feat`, `background`, `species` or `subclass`. |
+| `ddb_update_homebrew_{type}` | Update one of the account's own creations by id; omitted fields keep their value. |
+| `ddb_delete_homebrew_{type}` | Delete one by id. A soft delete: it stays listed as Deleted in My Creations. |
 
 Every write route's body shape is verified live against character-service before its tool
 ships — POST an empty body, and the `400` names the required fields. No wrapper is added
