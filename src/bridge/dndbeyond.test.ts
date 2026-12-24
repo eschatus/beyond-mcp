@@ -13,8 +13,6 @@ function makeChar(overrides: Partial<DdbCharacter> = {}): DdbCharacter {
     temporaryHitPoints: 0,
     conditions: [],
     avatarUrl: null,
-    armorClass: 10,
-    passivePerception: 10,
     classes: [],
     stats: [],
     ...overrides,

@@ -1,41 +1,38 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import * as ddb from "../bridge/dndbeyond.js";
-import { rtGetPartySnapshot } from "../bridge/ddb-scds.js";
-import { text } from "./helpers.js";
+import { rtGetPartySnapshot, rtGetCharacterSnapshot } from "../bridge/ddb-scds.js";
+import { defaultCampaignId, text } from "./helpers.js";
 
 // Tool names and default output shapes are pinned to what roll20-dm-mcp served, so
 // existing callers (module-ingest, the gem) migrate by pointing at this server. The
 // `full` flags are additive — omitted, the payloads are byte-compatible with before.
 
-// roll20-dm-mcp defaulted campaign ids from its campaign registry; this server has no
-// registry, so the fallback is the DDB_CAMPAIGN_ID env var the launcher sets.
-function defaultCampaignId(): string | undefined {
-  return process.env.DDB_CAMPAIGN_ID || undefined;
-}
-
 export function registerDdbTools(server: McpServer): void {
   server.tool(
     "ddb_get_character",
-    "Fetch a character sheet from D&D Beyond by numeric ID. Default: a compact HP/AC/conditions snapshot. full:true adds the parsed sheet (ability scores/mods, saves, skills, initiative, speed).",
+    "Fetch a character sheet from D&D Beyond by numeric ID. Default: a compact HP/AC/conditions snapshot. armorClass is D&D Beyond's own computed value; if that service can't answer it is null and armorClassError says why. full:true adds the parsed sheet (ability scores/mods, saves, skills, initiative, speed).",
     {
       ddbCharId: z.number().int().positive(),
       full: z.boolean().optional().describe("Include the full parsed stat sheet (default false — compact snapshot only)."),
     },
     async ({ ddbCharId, full }) => {
-      const char = await ddb.getCharacter(ddbCharId);
+      // The sheet carries no computed AC (the site derives it client-side), so it comes from SCDS (#5).
+      const [char, { snapshot, error }] = await Promise.all([ddb.getCharacter(ddbCharId), rtGetCharacterSnapshot(ddbCharId)]);
+      const armorClass = snapshot?.armorClass ?? null;
+      const stats = ddb.parseStats(char);
       const slim = {
         id: char.id,
         name: char.name,
         currentHp: ddb.getCurrentHp(char),
         maxHp: ddb.getMaxHp(char),
         temporaryHitPoints: char.temporaryHitPoints,
-        armorClass: char.armorClass,
-        passivePerception: char.passivePerception,
+        armorClass,
+        ...(armorClass === null ? { armorClassError: error ?? "the snapshot carried no armor class" } : {}),
+        passivePerception: stats.passivePerception,
         conditions: char.conditions.map((c) => c.id),
       };
-       
-      return text(JSON.stringify(full ? { ...slim, stats: ddb.parseStats(char as any) } : slim));
+      return text(JSON.stringify(full ? { ...slim, stats: { ...stats, armorClass } } : slim));
     }
   );
 
@@ -65,7 +62,7 @@ export function registerDdbTools(server: McpServer): void {
 
   server.tool(
     "ddb_get_monster",
-    "Get monster stats from the D&D Beyond compendium by name or numeric id. Default: a compact HP/AC/CR snapshot. full:true returns the whole statblock (ability scores, speed, traits/actions/reactions, resistances/immunities, art URL).",
+    "Get monster stats from the D&D Beyond compendium by name or numeric id. Default: a compact HP/AC/CR snapshot with `saves`, the final saving-throw bonus for all six abilities (proficiency included; roll these as they are). full:true returns the whole statblock (ability scores, speed, senses, skills, languages, save proficiencies, traits/actions/reactions, resistances/immunities, art URL).",
     {
       nameOrId: z.union([z.string(), z.number()]),
       full: z.boolean().optional().describe("Return the full statblock (default false — compact snapshot only)."),
@@ -79,6 +76,7 @@ export function registerDdbTools(server: McpServer): void {
         averageHitPoints: monster.averageHitPoints,
         armorClass: monster.armorClass,
         challengeRating: monster.challengeRating,
+        saves: monster.saves,
       }));
     }
   );

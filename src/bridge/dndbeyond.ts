@@ -9,7 +9,7 @@
 import { rtGetRawCharacter, rtGetMonster, rtListCampaigns, rtGetCampaignCharacters, rtGetDamageAdjustments } from "./ddb-rt.js";
 import {
   challengeRatingLabel, ALIGNMENTS, SIZES, MOVEMENTS, CONDITIONS, CONDITION_NAMES_LOWER,
-  DAMAGE_ADJUSTMENTS, type DamageAdjustment,
+  DAMAGE_ADJUSTMENTS, LANGUAGES, type DamageAdjustment,
 } from "./ddb-monster-tables.js";
 import { decodeEntities } from "./html.js";
 
@@ -24,8 +24,6 @@ export interface DdbCharacter {
   temporaryHitPoints: number;
   conditions: { id: number; level: number | null }[];
   avatarUrl: string | null;
-  armorClass: number;
-  passivePerception: number;
   // Present in raw API response — used to compute Con-modifier HP contribution
   classes: Array<{ level: number }>;
   stats: Array<{ id: number; value: number | null }>;  // id 3 = Constitution
@@ -65,7 +63,7 @@ export interface DdbCharacterStats {
   savingThrows: Record<string, { bonus: number; proficient: boolean }>;
   skills: Record<string, { bonus: number; proficient: boolean; expertise: boolean }>;
   initiativeBonus: number; passivePerception: number; walkSpeed: number;
-  armorClass: number;
+  armorClass: number | null;  // null: the raw sheet carries no computed AC (SCDS does)
   hp: { max: number; current: number; temp: number };
   conditions: string[];  // active condition names, lowercased
 }
@@ -141,7 +139,10 @@ export function parseStats(raw: any): DdbCharacterStats {
     if (m.type === "bonus" && m.subType === "initiative" && m.value != null) initiativeBonus += m.value;
   }
 
-  const percBonus = skills["perception"]?.bonus ?? abilityMods["wisdom"];
+  let passivePerception = 10 + skills["perception"].bonus;
+  for (const m of allMods) {   // e.g. 2014 Observant's +5
+    if (m.type === "bonus" && m.subType === "passive-perception" && m.value != null) passivePerception += m.value;
+  }
   const walkSpeed = raw.race?.weightSpeeds?.normal?.walk ?? 30;
   const maxHp = getMaxHp(raw as DdbCharacter);   // one formula, shared — never re-derive it here
 
@@ -155,9 +156,9 @@ export function parseStats(raw: any): DdbCharacterStats {
     savingThrows,
     skills,
     initiativeBonus,
-    passivePerception: 10 + percBonus,
+    passivePerception,
     walkSpeed,
-    armorClass: raw.armorClass ?? 10,
+    armorClass: raw.armorClass ?? null,
     hp: { max: maxHp, current: maxHp - (raw.removedHitPoints ?? 0), temp: raw.temporaryHitPoints ?? 0 },
     conditions: (raw.conditions ?? [])
       .map((c: { id: number }) => CONDITION_NAMES_LOWER[c.id])
@@ -211,6 +212,8 @@ export interface DdbMonsterSpeed {
   canHover?: boolean;
 }
 
+export type SaveAbility = "str" | "dex" | "con" | "int" | "wis" | "cha";
+
 export interface DdbMonster {
   id: number;
   name: string;
@@ -231,6 +234,13 @@ export interface DdbMonster {
   damageResistances?: string[];
   damageVulnerabilities?: string[];
   conditionImmunities?: string[];
+  /** Final save bonus per ability. null = not computable (no score, or proficient with an unknown CR). */
+  saves: Record<SaveAbility, number | null>;
+  saveProficiencies?: SaveAbility[];
+  passivePerception?: number;
+  senses?: string;      // "Darkvision 60 ft."
+  skills?: string;      // "Stealth +6"
+  languages?: string;   // "Common, Goblin; telepathy 60 ft."
 }
 
 // The raw monster-service v1 record. Numeric-id fields and HTML *Description blobs that
@@ -253,6 +263,39 @@ interface RawDdbMonster {
   reactionsDescription?: string | null;
   legendaryActionsDescription?: string | null;
   bonusActionsDescription?: string | null;
+  savingThrows?: Array<{ statId: number; bonusModifier?: number | null }>;   // PROFICIENT saves only
+  passivePerception?: number | null;
+  sensesHtml?: string | null;
+  skillsHtml?: string | null;
+  languages?: Array<{ languageId: number; notes?: string | null }>;
+  languageDescription?: string | null;
+  languageNote?: string | null;
+}
+
+const SAVE_ABILITIES: Record<number, SaveAbility> = { 1: "str", 2: "dex", 3: "con", 4: "int", 5: "wis", 6: "cha" };
+
+// Proficiency bonus from the CR label; fractions and 0 count as CR 1. null when the CR is unknown.
+function monsterProficiency(cr: string): number | null {
+  const value = cr.includes("/") ? 1 : Number(cr);
+  return Number.isFinite(value) ? 2 + Math.floor((Math.max(value, 1) - 1) / 4) : null;
+}
+
+// The record lists only the PROFICIENT saves, with any extra bonus; every other save is the bare
+// ability modifier. A proficient save with an unknown CR is null, never the (too low) modifier.
+function monsterSaves(raw: RawDdbMonster, cr: string): Record<SaveAbility, number | null> {
+  const pb = monsterProficiency(cr);
+  return Object.fromEntries(Object.entries(SAVE_ABILITIES).map(([id, key]) => {
+    const score = raw.stats?.find((s) => s.statId === Number(id))?.value;
+    const prof = raw.savingThrows?.find((s) => s.statId === Number(id));
+    if (score == null || (prof && pb === null)) return [key, null];
+    return [key, Math.floor((score - 10) / 2) + (prof ? pb! + (prof.bonusModifier ?? 0) : 0)];
+  })) as Record<SaveAbility, number | null>;
+}
+
+// Unknown ids show as "#id": DDB adds languages, and a dropped one would read as "doesn't speak it".
+function monsterLanguages(raw: RawDdbMonster): string {
+  const list = (raw.languages ?? []).map((l) => [LANGUAGES[l.languageId] ?? `#${l.languageId}`, l.notes].filter(Boolean).join(" ")).join(", ");
+  return [list, stripHtml(raw.languageDescription ?? ""), stripHtml(raw.languageNote ?? "")].filter(Boolean).join("; ");
 }
 
 function stripHtml(html: string): string {
@@ -307,12 +350,13 @@ function mapRawMonster(raw: RawDdbMonster, overlay: Record<number, DamageAdjustm
     if (key) speed[key] = m.speed;
   }
   const { resistances, immunities, vulnerabilities } = splitDamageAdjustments(raw.damageAdjustments, overlay);
+  const challengeRating = challengeRatingLabel(raw.challengeRatingId);
   return {
     id: raw.id,
     name: raw.name,
     averageHitPoints: raw.averageHitPoints,
     armorClass: raw.armorClass,
-    challengeRating: challengeRatingLabel(raw.challengeRatingId),
+    challengeRating,
     largeAvatarUrl: raw.largeAvatarUrl ?? null,
     stats: (raw.stats ?? []).map((s) => ({ id: s.statId, value: s.value })),
     speed,
@@ -327,6 +371,12 @@ function mapRawMonster(raw: RawDdbMonster, overlay: Record<number, DamageAdjustm
     damageImmunities: immunities,
     damageVulnerabilities: vulnerabilities,
     conditionImmunities: (raw.conditionImmunities ?? []).map((id) => CONDITIONS[id]).filter((s): s is string => !!s),
+    saves: monsterSaves(raw, challengeRating),
+    saveProficiencies: (raw.savingThrows ?? []).map((s) => SAVE_ABILITIES[s.statId]).filter((s): s is SaveAbility => !!s),
+    passivePerception: raw.passivePerception ?? undefined,
+    senses: stripHtml(raw.sensesHtml ?? ""),
+    skills: stripHtml(raw.skillsHtml ?? ""),
+    languages: monsterLanguages(raw),
   };
 }
 

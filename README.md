@@ -84,24 +84,22 @@ Call `ddb_ping` first — it reports the version and which capabilities this ins
 
 | Tool | Does |
 |---|---|
-| `ddb_get_character` | Character sheet by numeric id. Default: compact HP / AC / temp HP / conditions. `full:true` adds the parsed stat sheet — ability scores and mods, saves, skills, initiative, speed. |
+| `ddb_get_character` | Character sheet by numeric id. Default: compact HP / AC / temp HP / passive Perception / conditions. `full:true` adds the parsed stat sheet — ability scores and mods, saves, skills, initiative, speed. |
 | `ddb_get_party_snapshot` | **The authoritative combat read.** One batched call to D&D Beyond's SCDS service returns the site's own *precomputed* AC, max/current/temp HP, named conditions, death saves, initiative, passives and level for a whole party. `full:true` adds resolved attacks (to-hit + damage dice), casting info, abilities, skills, senses, resistances/immunities. Pass `characterIds`, or a `campaignId` to snapshot its whole roster. |
-| `ddb_get_monster` | Compendium monster by name or numeric id. Default: compact HP / AC / CR. `full:true` returns the whole statblock — ability scores, speed, traits/actions/reactions, resistances/immunities, art URL. A name lookup prefers an exact case-insensitive match over the ranked search results. |
+| `ddb_get_monster` | Compendium monster by name or numeric id. Default: compact HP / AC / CR and `saves`, the final saving-throw bonus for all six abilities (proficiency included). `full:true` returns the whole statblock — ability scores, speed, senses, skills, languages, save proficiencies, traits/actions/reactions, resistances/immunities, art URL. A name lookup prefers an exact case-insensitive match over the ranked search results. |
+| `ddb_get_character_actions` | What a character can do: `attacks` with computed to-hit and damage, and `actions` with their activation type. `full:true` adds saves, ranges and description text. |
+| `ddb_get_character_features` | Class features (at the character's current level), feats and racial traits, with source. `full:true` adds the description text. |
+| `ddb_lookup_spell` | A spell's full text by name, plus who has it. Searches the **party's sheets**, not the whole compendium, so `match: "none"` means nobody in the campaign has it. |
 | `ddb_list_campaigns` | Every campaign the account is in, as DM or player, with ids and player counts. |
 | `ddb_list_campaign_characters` | `{id, name}` roster for a campaign. |
 | `ddb_list_homebrew` | The account's own homebrew creations. |
 
 #### Which character read to use
 
-Prefer `ddb_get_party_snapshot` for anything the table acts on. The raw v5 character sheet
-carries neither AC nor max HP in *computed* form, so the compact `ddb_get_character` path
-derives max HP from the character's **raw** CON, before racial, item and override
-modifiers — which undercounts for any boosted CON (verified live against a level-14
-Barbarian: 117 against SCDS's 131, a gap matching exactly `(final CON mod − raw CON mod) ×
-level`), and falls back to AC 10 where the payload carries no computed armour class at all.
-Tracked as [#5](https://github.com/eschatus/beyond-mcp/issues/5); the snapshot is the
-documented answer. Both bugs predate this repo — inherited at extraction, and only caught
-when the snapshot work forced a side-by-side comparison.
+Prefer `ddb_get_party_snapshot` for anything the table acts on: one call covers the whole party
+with D&D Beyond's own computed numbers. The raw v5 character sheet carries no computed AC, so
+`ddb_get_character` takes `armorClass` from the same service. If that service can't answer,
+`armorClass` is `null` and `armorClassError` says why; the rest of the sheet still comes back.
 
 ### Roll pump (always registered)
 
@@ -112,12 +110,16 @@ bridge, so their rolls never reach the table.
 | Tool | Does |
 |---|---|
 | `start_ddb_roll_pump` | Arm the pump on a campaign, table-wide or for named characters. Skips rolls Beyond20 already bridged (`data.__b20Override__`) unless `includeBeyond20:true`, so what you drain is exactly the gap Beyond20 left — safe to arm without double-posting downstream. |
-| `ddb_poll_rolls` | Cursor drain: each roll's `seq`, a one-line summary and the raw game-log message, plus `cursor`, `missed`, and pump health. |
+| `ddb_poll_rolls` | Cursor drain: each roll's `seq`, a one-line summary and the raw game-log message, plus `cursor`, `missed`, and `pump: {state, failures, lastError}`. The shape is the same when no pump is running (`state: "stopped"`). |
 | `stop_ddb_roll_pump` | Disconnect. Buffered rolls stay drainable until the next start. |
 | `ddb_roll_pump_status` | `CONNECTED` vs `RETRYING (n consecutive failures)`, capture count, uptime, last error. A climbing failure count usually means an expired cookie. |
 
-Two details that matter to consumers:
+Three details that matter to consumers:
 
+- **`pump.state` is lowercase** in the JSON reply (`idle`, `connecting`, `connected`, `retrying`,
+  `stopped`). Uppercase appears only in the prose from `ddb_roll_pump_status`. Before v0.7.0 a poll
+  with no pump running answered in prose (`Roll pump: not running …`); re-arm on
+  `state: "stopped"` instead.
 - **Rolls carry D&D Beyond's actual dice values. Mirror them; never re-roll.** Re-rolling
   turns a player's crit into some other number on the board.
 - **The buffer is deliberately shallow** — 10 rolls, then oldest-evicts. These are live

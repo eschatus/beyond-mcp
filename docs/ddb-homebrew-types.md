@@ -110,6 +110,8 @@ headers hold the detail.
 **Monsters**
 - `field-*-save-bonus` adds on top of proficiency and forces proficiency on, so it is only valid for
   proficient saves (`saveBonuses`).
+- "Common" labels two language options: 1 (core) and 179. The monster tools take the plain label as 1;
+  pass `{ value: "179" }` for the other.
 - `languagesNote` is appended after the languages list; it does not replace it.
 
 **Species**

@@ -74,6 +74,20 @@ async function postBatch(ids: number[]): Promise<ScdsCharacter[]> {
 }
 
 /**
+ * One character's snapshot, for tools whose main answer is the v5 sheet and which add SCDS's
+ * computed numbers to it. A failure comes back as `error` for the caller to REPORT, so an SCDS
+ * outage doesn't take down a sheet read that succeeded.
+ */
+export async function rtGetCharacterSnapshot(characterId: number): Promise<{ snapshot?: ScdsCharacter; error?: string }> {
+  try {
+    const snapshot = (await rtGetPartySnapshot([characterId])).find((c) => c.characterId === characterId);
+    return snapshot ? { snapshot } : { error: `ddb-scds returned no snapshot for character ${characterId}` };
+  } catch (err) {
+    return { error: (err as Error).message };
+  }
+}
+
+/**
  * Precomputed combat snapshot for the given character ids, in one round-trip per 99 ids.
  * Characters the service can't resolve are silently absent from the result (it returns only
  * `foundCharacters`), so callers should diff against the requested ids to detect misses.
