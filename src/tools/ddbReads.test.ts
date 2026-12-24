@@ -144,6 +144,15 @@ describe("ddb_lookup_spell", () => {
     expect((await lookup("hunters mark")).match).toBe("exact");
   });
 
+  it("keeps a reaction's trigger, and finds names in other scripts", async () => {
+    roster(1);
+    const cast = (extra: object) => ({ definition: spell(20, "Щит", { activation: { activationTime: 1, activationType: 4 }, ...extra }), prepared: true });
+    rt.rtGetRawCharacter.mockResolvedValue(sheet({ classSpells: [{ spells: [cast({ castingTimeDescription: "which you take when you are hit" })] }] }));
+    const r = await lookup("щит");
+    expect(r.match).toBe("exact");
+    expect(r.spells[0].castingTime).toBe("1 reaction, which you take when you are hit");
+  });
+
   it("falls back to a partial match, then to near names", async () => {
     roster(1);
     expect((await lookup("misty")).spells[0]).toMatchObject({ name: "Misty Step", castingTime: "1 bonus action", range: "Self", duration: "Instantaneous" });

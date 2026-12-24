@@ -24,8 +24,8 @@ function sheetSpells(id: number): Promise<Spells> {
   return spells;
 }
 
-// Letters and digits only, so "cloud kill" and "hunters mark" (often speech-to-text) match.
-const normalize = (s: string) => s.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g, "");
+// Letters and digits only (any script), so "cloud kill" and "hunters mark" (often speech-to-text) match.
+const normalize = (s: string) => s.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 function editDistance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);

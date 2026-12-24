@@ -113,13 +113,16 @@ export function renderSpell(def: any): SpellText {
   const unit = duration?.durationUnit ? plural(duration.durationInterval, String(duration.durationUnit).toLowerCase()) : "";
   const reach = [range?.origin, range?.rangeValue ? `${range.rangeValue} ft.` : ""].filter(Boolean).join(" ");
   const area = range?.aoeValue ? ` (${range.aoeValue}-ft. ${String(range.aoeType ?? "area").toLowerCase()})` : "";
+  const time = type && activation.activationTime ? plural(activation.activationTime, type) : type;
+  // A reaction's trigger ("which you take when you are hit…") is stored apart from the body text.
+  const trigger = def.castingTimeDescription ? htmlToText(def.castingTimeDescription) : "";
   const materials = def.componentsDescription ? ` (${htmlToText(def.componentsDescription)})` : "";
   return {
     id: def.id,
     name: decodeEntities(def.name),
     level: def.level,
     school: def.school,
-    castingTime: type && activation.activationTime ? plural(activation.activationTime, type) : type,
+    castingTime: [time, trigger].filter(Boolean).join(", ") || null,
     range: reach + area,
     components: ((def.components ?? []) as number[]).map((c) => COMPONENTS[c] ?? `#${c}`).join(", ") + materials,
     duration: duration?.durationType === "Concentration" ? `Concentration, up to ${unit}`

@@ -268,6 +268,16 @@ describe("updateHomebrewMonster", () => {
     expect(String(deletes[0].body)).toBe("request-verification-token=rvt");
   });
 
+  it.each([
+    ["languages", "/entity/language/create/77-779871897", "field-language", { languages: [{ language: { value: "1799" } }] }],
+    ["skills", "/monster/skills/create/77", "field-skill", { skills: [{ skill: "Percepton", value: 4 }] }],
+  ])("refuses a bad entry in %s before saving or deleting anything", async (_kind, path, control, fields) => {
+    fakeDdb({ editExtra: `<a href="/entity/language/600/delete">x</a><a href="/monster/skills/900/delete">x</a>` });
+    site.routes.set(`GET ${path}`, { status: 200, body: `<form method="post" action="${path}"><select id="${control}" name="pick"><option value="">—</option><option value="179">Common</option></select><input id="field-value" name="value" value="" /></form>` });
+    await expect(updateHomebrewMonster(77, { armorClass: 14, ...fields })).rejects.toThrow(/option/);
+    expect(site.calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+
   it("changes only the given fields and verifies them", async () => {
     const state = fakeDdb();
     await createHomebrewMonster(BASE);

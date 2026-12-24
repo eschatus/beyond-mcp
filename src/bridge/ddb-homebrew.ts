@@ -370,6 +370,21 @@ async function addAndResolveSubEntries(s: SiteSession, monsterId: number, f: Hom
   return resolved;
 }
 
+/**
+ * Fill, without submitting, each skill and language an update asks for. The update deletes the old
+ * entries before adding the new, so a bad label or id must fail while they still exist. Movements
+ * and senses are left out: their tool inputs are fixed enums, and the movement form hides types the
+ * monster already has, so a valid replacement would be refused here.
+ */
+async function assertSubEntriesFillable(s: SiteSession, monsterId: number, f: HomebrewMonsterFields): Promise<void> {
+  for (const kind of ["skills", "languages"] as const) {
+    if (!f[kind]?.length) continue;
+    const spec = SUBFORMS[kind] as SubformSpec<unknown>;
+    const form = await loadForm(s, spec.createPath(monsterId), /create\//);
+    for (const entry of f[kind] as unknown[]) spec.fill(form, entry);
+  }
+}
+
 async function verifyOrThrow(s: SiteSession, monsterId: number, editPath: string, asked: Asked, f: HomebrewMonsterFields, resolved: ResolvedSubs): Promise<any> {
   const { value: raw, mismatches } = await settle(async () => {
     const edit = parseForm(await getPage(s, editPath), /\/edit$/);
@@ -429,7 +444,9 @@ export async function createHomebrewMonster(f: HomebrewMonsterFields): Promise<H
 
 export async function updateHomebrewMonster(monsterId: number, f: HomebrewMonsterFields): Promise<HomebrewWriteResult> {
   const s = rtSiteSession();
-  const { editPath, editHtml, asked } = await saveBuilder(s, monsterId, await editPathFor(monsterId), f);
+  const currentPath = await editPathFor(monsterId);
+  await assertSubEntriesFillable(s, monsterId, f);
+  const { editPath, editHtml, asked } = await saveBuilder(s, monsterId, currentPath, f);
   // Replace each provided sub-entry kind: drop what the edit page listed, then add the new set.
   // (The movement sub-form also hides types already present, so delete-first is required.)
   for (const kind of SUB_KINDS) {
