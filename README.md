@@ -86,10 +86,11 @@ Call `ddb_ping` first — it reports the version and which capabilities this ins
 |---|---|
 | `ddb_get_character` | Character sheet by numeric id. Default: compact HP / AC / temp HP / passive Perception / conditions. `full:true` adds the parsed stat sheet — ability scores and mods, saves, skills, initiative, speed. |
 | `ddb_get_party_snapshot` | **The authoritative combat read.** One batched call to D&D Beyond's SCDS service returns the site's own *precomputed* AC, max/current/temp HP, named conditions, death saves, initiative, passives and level for a whole party. `full:true` adds resolved attacks (to-hit + damage dice), casting info, abilities, skills, senses, resistances/immunities. Pass `characterIds`, or a `campaignId` to snapshot its whole roster. |
-| `ddb_get_monster` | Compendium monster by name or numeric id. Default: compact HP / AC / CR and `saves`, the final saving-throw bonus for all six abilities (proficiency included). `full:true` returns the whole statblock — ability scores, speed, senses, skills, languages, save proficiencies, traits/actions/reactions, resistances/immunities, art URL. A name lookup prefers an exact case-insensitive match over the ranked search results. |
+| `ddb_get_monster` | Monster by name or numeric id, the account's private homebrew included. Default: compact HP / AC / CR and `saves`, the final saving-throw bonus for all six abilities (proficiency included). `full:true` returns the whole statblock — ability scores, speed, senses, skills, languages, save proficiencies, traits/actions/reactions, resistances/immunities, art URL. A name lookup prefers an exact case-insensitive match over the ranked search results. |
 | `ddb_get_character_actions` | What a character can do: `attacks` with computed to-hit and damage, and `actions` with their activation type. `full:true` adds saves, ranges and description text. |
 | `ddb_get_character_features` | Class features (at the character's current level), feats and racial traits, with source. `full:true` adds the description text. |
-| `ddb_lookup_spell` | A spell's full text by name, plus who has it. Searches the **party's sheets**, not the whole compendium, so `match: "none"` means nobody in the campaign has it. |
+| `ddb_lookup_spell` | A spell's full text by name. Searches the party's sheets first, so `onSheets` says who has it, then the whole compendium if nobody has that exact spell (`compendiumSearched: true`). |
+| `ddb_lookup` | The text of a feat, item, class or subclass feature, species trait or rule by name ("what does Sentinel do", "how does Grappled work"). Covers the whole compendium the account can see, with the edition of each entry. Narrow a shared name with `kind` or `from`. Lists are kept in memory for 6 hours, never on disk. |
 | `ddb_list_campaigns` | Every campaign the account is in, as DM or player, with ids and player counts. |
 | `ddb_list_campaign_characters` | `{id, name}` roster for a campaign. |
 | `ddb_list_homebrew` | The account's own homebrew creations. |
@@ -299,16 +300,10 @@ default.
 
 ## Known gaps
 
-Open issues, each with a scoped shape and no live-verified payload behind it yet:
-
-- [#2](https://github.com/eschatus/beyond-mcp/issues/2) `ddb_get_character_actions` — the
-  weapon/spell attack list, with to-hit and damage.
-- [#3](https://github.com/eschatus/beyond-mcp/issues/3) `ddb_get_character_features` — class
-  features, feats and racial traits text.
-- [#5](https://github.com/eschatus/beyond-mcp/issues/5) — the inherited slim-path max-HP and
-  missing-AC bugs described above.
-- [#7](https://github.com/eschatus/beyond-mcp/issues/7) `ddb_lookup_spell` — "what is the
-  text of Cloudkill?" without a manual search.
+- Class options (fighting styles, invocations, …) are not in `ddb_lookup`; a character's own picks are
+  in `ddb_get_character_features`.
+- Rules lookup covers the 2024 glossary and D&D Beyond's own rule tables, not sourcebook chapters.
+- There is no tool for joining a campaign.
 
 ## Development
 

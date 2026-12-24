@@ -1,13 +1,13 @@
-// "What is the text of Cloudkill?": spell text by name from the party's own sheets. A v5 sheet
-// embeds the full definition of every spell on it, so anything a party member can cast is
-// answerable with no compendium endpoint. Spells nobody carries are out of reach here (#7 phase 2).
+// "What is the text of Cloudkill?": spell text by name. The party's own sheets come first: a v5 sheet
+// embeds the full definition of every spell on it, so that is quick and says who has it. The whole
+// compendium is searched only when no sheet has that exact name.
 
 import { getCharacter, getCampaignCharacters } from "./dndbeyond.js";
 import { characterSpells, renderSpell, type SpellText } from "./ddb-sheet.js";
+import { compendiumSpells } from "./ddb-compendium.js";
+import { exactMatches, nearNames, normalizeName, partialMatches } from "./name-match.js";
 
 const SHEET_TTL_MS = 5 * 60_000;
-const MAX_FULL_TEXT = 3;           // more distinct partial matches than this → names only
-const MAX_SUGGESTIONS = 5;
 
 // A cold lookup costs one sheet fetch per party member; repeats at the table should be instant.
 // Only the spells are kept: a raw sheet is ~600 KB.
@@ -24,21 +24,6 @@ function sheetSpells(id: number): Promise<Spells> {
   return spells;
 }
 
-// Letters and digits only (any script), so "cloud kill" and "hunters mark" (often speech-to-text) match.
-const normalize = (s: string) => s.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-
-function editDistance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) {
-      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    row = next;
-  }
-  return row[b.length];
-}
-
 export interface SpellHolder { characterId: number; name: string; source: string; prepared: boolean }
 export interface SpellLookup {
   query: string;
@@ -48,15 +33,19 @@ export interface SpellLookup {
   /** Names to choose from: too many partial matches, or near misses when nothing matched. */
   suggestions?: string[];
   sheetsSearched: number;
+  /** Set once the whole compendium was searched too, which happens when no sheet has the exact name. */
+  compendiumSearched?: true;
+  /** The compendium was needed but could not be read, so a miss only covers the party's sheets. */
+  compendiumError?: string;
   /** Sheets that could not be read. A miss is not conclusive while any are listed. */
   unreadable?: Array<{ characterId: number; name: string; error: string }>;
 }
 
-export async function lookupSpell(name: string, campaignId: string): Promise<SpellLookup> {
-  const want = normalize(name);
-  if (!want) throw new Error("beyond-mcp: spell name has no letters or digits to search for");
-  const roster = await getCampaignCharacters(campaignId);
-  if (!roster.length) throw new Error(`beyond-mcp: campaign ${campaignId} has no characters to search`);
+/** Without a campaignId only the compendium is searched. */
+export async function lookupSpell(name: string, campaignId?: string): Promise<SpellLookup> {
+  if (!normalizeName(name)) throw new Error("beyond-mcp: spell name has no letters or digits to search for");
+  const roster = campaignId ? await getCampaignCharacters(campaignId) : [];
+  if (campaignId && !roster.length) throw new Error(`beyond-mcp: campaign ${campaignId} has no characters to search`);
   const results = await Promise.allSettled(roster.map((c) => sheetSpells(c.id)));
 
   const byId = new Map<number, SpellText & { onSheets: SpellHolder[] }>();
@@ -74,25 +63,25 @@ export async function lookupSpell(name: string, campaignId: string): Promise<Spe
     }
   });
   // Every sheet failing is one outage (usually the cookie), not "no such spell".
-  if (unreadable.length === roster.length) throw (results[0] as PromiseRejectedResult).reason;
+  if (roster.length && unreadable.length === roster.length) throw (results[0] as PromiseRejectedResult).reason;
 
-  const all = [...byId.values()];
+  const party = [...byId.values()];
   const base = { query: name, sheetsSearched: roster.length - unreadable.length, ...(unreadable.length ? { unreadable } : {}) };
-  const exact = all.filter((s) => normalize(s.name) === want);
-  if (exact.length) return { ...base, match: "exact", spells: exact };
+  const onSheet = exactMatches(party, name);
+  if (onSheet.length) return { ...base, match: "exact", spells: onSheet };
 
-  const partial = all.filter((s) => normalize(s.name).includes(want));
-  if (partial.length) {
-    const names = [...new Set(partial.map((s) => s.name))].sort();
-    return names.length <= MAX_FULL_TEXT
-      ? { ...base, match: "partial", spells: partial }
-      : { ...base, match: "partial", spells: [], suggestions: names };
+  const { spells: compendium, ...searched } = await compendiumSpells().then(
+    (spells) => ({ spells: spells.filter((s) => !byId.has(s.id)).map((s) => ({ ...s, onSheets: [] as SpellHolder[] })), compendiumSearched: true as const }),
+    (e: Error) => { if (!roster.length) throw e; return { spells: [], compendiumError: e.message }; },
+  );
+  const exact = exactMatches(compendium, name);
+  if (exact.length) return { ...base, ...searched, match: "exact", spells: exact };
+
+  // A partial match someone in the party has is the likelier meaning than one nobody does.
+  for (const pool of [party, [...party, ...compendium]]) {
+    const { hits, names } = partialMatches(pool, name);
+    if (hits.length) return { ...base, ...searched, match: "partial", spells: hits };
+    if (names.length) return { ...base, ...searched, match: "partial", spells: [], suggestions: names.slice(0, 40) };
   }
-
-  const limit = Math.max(2, Math.floor(want.length / 3));
-  const near = [...new Set(all.map((s) => s.name))]
-    .map((n) => ({ n, d: editDistance(want, normalize(n)) }))
-    .filter((x) => x.d <= limit)
-    .sort((a, b) => a.d - b.d || a.n.localeCompare(b.n));
-  return { ...base, match: "none", spells: [], suggestions: near.slice(0, MAX_SUGGESTIONS).map((x) => x.n) };
+  return { ...base, ...searched, match: "none", spells: [], suggestions: nearNames([...party, ...compendium], name) };
 }

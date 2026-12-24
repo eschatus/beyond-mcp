@@ -367,6 +367,10 @@ monster-service is.
 
 **Verdict: skip.** DOM-only surface for everything except monsters (already covered).
 
+**Superseded (2026-12):** `game-data/*` serves whole lists of spells, feats, items, classes and species,
+and the rules glossary is plain HTML, so this was built without a browser: `ddb_lookup` and
+`ddb_lookup_spell`, in `src/bridge/ddb-compendium.ts`.
+
 ---
 
 ### 8. Sourcebook / adventure library reading
