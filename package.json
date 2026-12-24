@@ -8,6 +8,7 @@
     "build": "tsc",
     "prepare": "tsc",
     "dev": "tsx watch src/index.ts",
+    "furnish:cookie": "tsx scripts/furnish-cookie.ts",
     "serve": "tsx src/index-http.ts",
     "serve:watch": "tsx watch src/index-http.ts",
     "test": "vitest run",
