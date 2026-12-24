@@ -45,15 +45,16 @@ export function getMaxHp(char: DdbCharacter): number {
 }
 
 // Hill Dwarf, Dwarven Toughness, Tough: N HP per character level. From a class feature (Draconic
-// Resilience) it is per level in that class.
+// Resilience), or an option chosen on one, it is per level in that class.
 
 function perLevelHp(raw: any, totalLevel: number): number {
   const sum = (mods: Modifier[], levels: (m: Modifier) => number) => mods
     .filter((m) => m.type === "bonus" && m.subType === "hit-points-per-level" && m.value != null)
     .reduce((s, m) => s + m.value! * levels(m), 0);
   const fromClass = (raw.modifiers?.class ?? []) as Modifier[];
-  const owner = (m: Modifier) => ((raw.classes ?? []) as any[]).find((c) =>
-    ((c.classFeatures ?? []) as any[]).some((f) => f.definition?.id === m.componentId));
+  const optionFeature = new Map(((raw.options?.class ?? []) as any[]).map((o) => [o.definition?.id, o.componentId]));
+  const owner = (m: Modifier) => ((raw.classes ?? []) as any[]).find((c) => ((c.classFeatures ?? []) as any[])
+    .some((f) => f.definition?.id === m.componentId || f.definition?.id === optionFeature.get(m.componentId)));
   return sum(fromClass, (m) => owner(m)?.level ?? totalLevel)
     + sum(allModifiers(raw).filter((m) => !fromClass.includes(m)), () => totalLevel);
 }

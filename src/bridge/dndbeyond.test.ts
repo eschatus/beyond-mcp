@@ -164,6 +164,8 @@ describe("hit-points-per-level", () => {
     const base = { baseHitPoints: 20, classes, stats: [{ id: 3, value: 10 }] };
     expect(getMaxHp(makeChar({ ...base, modifiers: { feat: [perLevel(1, 2)] } }))).toBe(30);
     expect(getMaxHp(makeChar({ ...base, modifiers: { class: [perLevel(50)] } }))).toBe(23);
+    const option = { options: { class: [{ componentId: 50, definition: { id: 77 } }] }, modifiers: { class: [perLevel(77)] } };
+    expect(getMaxHp(makeChar({ ...base, ...option } as any))).toBe(23);
   });
 });
 
