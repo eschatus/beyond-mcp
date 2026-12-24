@@ -30,7 +30,7 @@ export class DdbWriteError extends Error {
   }
 }
 
-async function mutate<T>(path: string, method: "PUT" | "POST" | "DELETE", body: Record<string, unknown>): Promise<CharServiceEnvelope<T>> {
+export async function mutate<T>(path: string, method: "PUT" | "POST" | "DELETE", body: Record<string, unknown>): Promise<CharServiceEnvelope<T>> {
   const res = await rtRawFetch(`${CHAR_SVC}/${path}`, { method, body: JSON.stringify(body) });
   const env = await res.json().catch(() => null) as CharServiceEnvelope<T> | null;
   if (!res.ok || !env?.success) {

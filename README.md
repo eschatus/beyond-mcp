@@ -36,7 +36,7 @@ one into Roll20 chat or a Foundry board is the caller's job. Helpers stay neutra
 be generic — a half-generic server is a leaky shared kernel, where one VTT's idioms escape
 into something labelled neutral and the next backend inherits them.
 
-**Reads are always on; writes are opt-in and are primitives.** The three mutation tools
+**Reads are always on; writes are opt-in and are primitives.** The mutation tools
 register **only** when the deployment sets `DDB_WRITES=enabled`, so a default install and
 any prep-time use stay read-only. When enabled they effect exactly the change asked on
 whatever character id they are given, with no policy about who owns the sheet — the caller
@@ -78,7 +78,7 @@ Call `ddb_ping` first — it reports the version and which capabilities this ins
 
 | Tool | Returns |
 |---|---|
-| `ddb_ping` | `{pong, server, version, capabilities: {writes, rollPump, partySnapshot}}`. Assert `version` meets your minimum (semver) before relying on newer tools. Fields are **additive-only** — never removed or repurposed — so an older consumer's parse never breaks. |
+| `ddb_ping` | `{pong, server, version, capabilities: {writes, rollPump, partySnapshot, characterBuilder, …}}`. Assert `version` meets your minimum (semver) before relying on newer tools. Fields are **additive-only** — never removed or repurposed — so an older consumer's parse never breaks. |
 
 ### Reads (always registered)
 
@@ -90,6 +90,7 @@ Call `ddb_ping` first — it reports the version and which capabilities this ins
 | `ddb_list_campaigns` | Every campaign the account is in, as DM or player, with ids and player counts. |
 | `ddb_list_campaign_characters` | `{id, name}` roster for a campaign. |
 | `ddb_list_homebrew` | The account's own homebrew creations. |
+| `ddb_list_character_choices` | Builder choices a character still has to make, with their options, what the build is missing, and inventory item ids. `all:true` adds the answered ones. |
 
 #### Which character read to use
 
@@ -135,9 +136,24 @@ Two details that matter to consumers:
 | `ddb_update_homebrew_{type}` | Update one of the account's own creations by id; omitted fields keep their value. |
 | `ddb_delete_homebrew_{type}` | Delete one by id. A soft delete: it stays listed as Deleted in My Creations. |
 
-Every write route's body shape is verified live against character-service before its tool
-ships — POST an empty body, and the `400` names the required fields. No wrapper is added
-for an unverified route.
+| `ddb_create_character` | Create a character and return its id. If a later step fails, the error gives the id so it isn't created twice. |
+| `ddb_set_character_class` | Add a class or change its level, optionally with a subclass. |
+| `ddb_remove_character_class` | Remove a class with its levels and choices. |
+| `ddb_set_character_species` / `ddb_set_character_background` | Set the species or background. |
+| `ddb_set_ability_scores` | Set all six base scores. Background and feat increases are choices, added on top. |
+| `ddb_answer_character_choice` | Answer a choice from `ddb_list_character_choices` (skill, feat, subclass, mastery, language, ability increase, …). |
+| `ddb_set_character_spell` | Add, prepare or unprepare a class spell. |
+| `ddb_add_character_item` / `ddb_update_character_item` / `ddb_remove_character_item` | Add, equip, rename and remove inventory items. |
+| `ddb_delete_character` | Permanently delete a character. Needs its exact current name. |
+
+To build a character: create it, set class, species, background and ability scores, then list and
+answer choices until `pendingChoices` is 0, and add spells and gear. Names must match exactly; where one
+repeats (2014 and 2024 versions), the error lists the ids to pass as `{value: "<id>"}`. Each write is
+read back and fails if the sheet differs. There is no tool for joining a campaign.
+
+A write route's body is seen live before its tool ships: either POST an empty body, where the `400`
+names the required fields, or record the site making the call. No wrapper is added for an unverified
+route.
 
 ## Auth
 

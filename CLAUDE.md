@@ -76,6 +76,8 @@ src/tools/ddbPump.ts    pump tools        │                         mapRawMons
 src/bridge/roll-buffer.ts  cursor ring    │
 src/bridge/ddb-gamelog.ts  WS pump ───────┘     (game-log WS takes the JWT as ?stt=)
 src/bridge/ddb-monster-tables.ts                baked id→name tables (CR, alignment, …)
+src/tools/ddbBuilder.ts ─▶ src/bridge/ddb-builder.ts    create/build characters (routes:
+                                          docs/ddb-builder-protocol.md; live check: scripts/builder-live-check.mjs)
 src/tools/ddbHomebrew*.ts ─▶ src/bridge/ddb-homebrew-{type}.ts   one module per homebrew type
                                  │   (monster = ddb-homebrew.ts; spell, item, feat, background,
                                  │    species, subclass) + ddb-homebrew-list.ts (My Creations)

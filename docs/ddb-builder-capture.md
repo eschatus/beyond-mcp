@@ -1,8 +1,7 @@
 # Capturing the character-builder routes (#17)
 
-Building a character needs mutation routes whose bodies are not documented anywhere we have found.
-Only `POST builder/standard-build` (create) is verified (`ddb-browserless-protocol.md`). No wrapper
-ships until its body has been seen live, so the first step is one recorded builder session.
+The first capture is done: see `ddb-builder-protocol.md`. Use this again for a route it doesn't cover,
+or if the builder changes. No wrapper ships until its body has been seen live.
 
 This needs a signed-in browser, so a human does it.
 
@@ -36,4 +35,5 @@ ids in bodies are kept, because they are the contract. **Do not post or commit t
 ## Then
 
 Wrappers and mocked tests are written from `routes.json`, and a human runs one live round-trip
-(build, read back, delete) before the tools ship.
+before the tools ship: `node scripts/builder-live-check.mjs` builds a character, reads it back and
+deletes it.

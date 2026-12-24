@@ -16,6 +16,7 @@ describe("ddb_ping handshake", () => {
     expect(p.capabilities.homebrewMonsters).toBe(false);
     expect(p.capabilities.homebrewList).toBe(true);
     expect(p.capabilities.homebrewTypes).toEqual([]);
+    expect(p.capabilities.characterBuilder).toBe(false);
   });
 
   it("reflects DDB_WRITES=enabled in capabilities.writes", () => {
@@ -23,6 +24,7 @@ describe("ddb_ping handshake", () => {
     expect(pong().capabilities.writes).toBe(true);
     expect(pong().capabilities.homebrewMonsters).toBe(true);
     expect(pong().capabilities.homebrewTypes).toContain("subclass");
+    expect(pong().capabilities.characterBuilder).toBe(true);
   });
 
   it("version tracks the package build so consumers can floor it", () => {
