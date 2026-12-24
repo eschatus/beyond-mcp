@@ -45,7 +45,6 @@ export interface SpellLookup {
 export async function lookupSpell(name: string, campaignId?: string): Promise<SpellLookup> {
   if (!normalizeName(name)) throw new Error("beyond-mcp: spell name has no letters or digits to search for");
   const roster = campaignId ? await getCampaignCharacters(campaignId) : [];
-  if (campaignId && !roster.length) throw new Error(`beyond-mcp: campaign ${campaignId} has no characters to search`);
   const results = await Promise.allSettled(roster.map((c) => sheetSpells(c.id)));
 
   const byId = new Map<number, SpellText & { onSheets: SpellHolder[] }>();

@@ -21,7 +21,8 @@ vi.mock("../bridge/ddb-gamelog.js", async (original) => ({
 
 import { buildServer } from "../server.js";
 import { clearSheetCacheForTests } from "../bridge/ddb-spell-lookup.js";
-import { clearCompendiumForTests } from "../bridge/ddb-compendium.js";
+import { clearCompendium } from "../bridge/ddb-compendium.js";
+import { ajaxPost } from "../bridge/ddb-homebrew-core.js";
 
 async function callRaw(name: string, args: Record<string, unknown>) {
   const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -73,7 +74,7 @@ const ATTACK = { name: "Longsword", toHit: 7, damage: { type: "Slashing", value:
 beforeEach(() => {
   for (const f of Object.values(rt)) f.mockReset();
   clearSheetCacheForTests();
-  clearCompendiumForTests();
+  clearCompendium();
   rt.rtGetRawCharacter.mockImplementation(async (id: number) => sheet({ id }));
   scds({ foundCharacters: [{ characterId: 1, armorClass: 19, attacks: [ATTACK] }] });
 });
@@ -217,7 +218,7 @@ describe("the compendium", () => {
     "races": Array.from({ length: 8 }, (_, i) => ({ fullName: `Species ${i}`, sources: src(1), racialTraits: [{ definition: { name: "Languages", description: `Common and ${i}.` } }, { definition: { name: "Darkvision", description: "60 ft." } }] })),
     "rule-data": {
       rulesets: [{ id: 1, name: "5.5e" }, { id: 2, name: "5e" }], sources: [{ id: 145, rulesetId: 1 }, { id: 1, rulesetId: 2 }],
-      weaponProperties: [{ name: "Topple", description: "<p>Prone.</p>" }], conditions: [{ definition: { name: "Grappled", description: "duplicate" } }], basicActions: [], rules: [],
+      weaponProperties: [{ name: "Topple", description: "<p>Prone.</p>" }, { name: "Next", description: "<p>Weapon.</p>" }], conditions: [{ definition: { name: "Grappled", description: "duplicate" } }], basicActions: [], rules: [],
     },
   };
   const GLOSSARY = `<h3 class="x" id="GrappledCondition" data-content-chunk-id="c1"><a href="#GrappledCondition"></a>Grappled [Condition]</h3><p>Speed 0.</p><h3 id="Next">Next</h3><p>n</p><!-- FOOTER --><p>junk</p>`;
@@ -242,6 +243,22 @@ describe("the compendium", () => {
     expect(await call("ddb_lookup_spell", { name: "wish", campaignId: "9" })).toMatchObject({ match: "exact", compendiumSearched: true, sheetsSearched: 1, spells: [{ name: "Wish", onSheets: [] }] });
     // Bless is only on the prepared-caster list.
     expect(await call("ddb_lookup_spell", { name: "bless" })).toMatchObject({ match: "exact", sheetsSearched: 0, spells: [{ id: 101 }] });
+  });
+
+  it("a campaign with no characters still gets the compendium", async () => {
+    rt.rtGetCampaignCharacters.mockResolvedValue([]);
+    expect(await call("ddb_lookup_spell", { name: "wish", campaignId: "9" })).toMatchObject({ match: "exact", sheetsSearched: 0 });
+  });
+
+  it("a homebrew write drops the cached lists", async () => {
+    await lookup({ name: "sentinel", kind: "feat" });
+    const feats = () => rt.rtRawFetch.mock.calls.filter(([u]) => u.includes("/feats")).length;
+    await lookup({ name: "sentinel", kind: "feat" });
+    expect(feats()).toBe(1);
+    const site = { cookie: () => "t", fetch: async () => new Response(JSON.stringify({ RedirectUrl: "/x" })) };
+    await ajaxPost(site as never, "/x", "test");
+    await lookup({ name: "sentinel", kind: "feat" });
+    expect(feats()).toBe(2);
   });
 
   it("says so when the compendium is down, instead of a conclusive miss", async () => {
@@ -273,7 +290,8 @@ describe("the compendium", () => {
       url: "https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#GrappledCondition",
     }]);
     expect((await lookup({ name: "topple", kind: "rule" })).results[0].text).toBe("Prone.");
-    expect((await lookup({ name: "next" })).results[0].text).toBe("n");
+    // A weapon property that shares a glossary name is a different rule: both come back.
+    expect((await lookup({ name: "next" })).results).toMatchObject([{ text: "n" }, { text: "Weapon.", details: "weapon property" }]);
   });
 
   it("merges identical wording, and leaves text out when too many entries share a name", async () => {

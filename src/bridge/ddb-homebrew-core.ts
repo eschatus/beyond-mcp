@@ -10,6 +10,7 @@
 import type { SiteSession } from "./ddb-rt.js";
 import { parseForm, formErrors, encodeForm, setControl, controlById, type ParsedForm } from "./html-form.js";
 import { DdbWriteError } from "./ddb-write.js";
+import { clearCompendium } from "./ddb-compendium.js";
 
 const XHR = { "X-Requested-With": "XMLHttpRequest", Accept: "application/json, text/javascript, */*; q=0.01" };
 
@@ -46,7 +47,7 @@ export async function submit(s: SiteSession, form: ParsedForm, what: string): Pr
   if ((res.status === 302 || res.status === 303) && location && /^(https:\/\/www\.dndbeyond\.com)?\/error\b/.test(location)) {
     throw new DdbWriteError(`ddb-homebrew ${what} POST ${form.action} → DDB server error (redirected to ${location})`, res.status, location);
   }
-  if ((res.status === 302 || res.status === 303) && location) return location;
+  if ((res.status === 302 || res.status === 303) && location) { clearCompendium(); return location; }
   const errors = res.status === 200 ? formErrors(await res.text()) : [];
   const detail = errors.length ? errors.map((e) => `${e.label || e.id}: ${e.message}`).join("; ") : "no redirect — rejected";
   throw new DdbWriteError(`ddb-homebrew ${what} POST ${form.action} → ${res.status}: ${detail}`, res.status, errors);
@@ -66,6 +67,7 @@ export async function ajaxPost(s: SiteSession, path: string, what: string): Prom
   if (res.status !== 200 || !json?.RedirectUrl) {
     throw new DdbWriteError(`ddb-homebrew ${what} POST ${path} → ${res.status}: ${json ? JSON.stringify(json).slice(0, 200) : "not the expected {RedirectUrl} reply"}`, res.status, json);
   }
+  clearCompendium();
 }
 
 

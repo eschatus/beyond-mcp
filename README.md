@@ -298,10 +298,15 @@ migrated by pointing at this server. The `full` flags are additive; omit them an
 payloads are byte-compatible with the originals. Extend additively — never reshape a
 default.
 
+From 1.0, versions follow semver on that contract: removing or renaming a tool, or changing what a
+default output means, is a major version; a new tool or field is a minor one. D&D Beyond's own
+services are undocumented and can change under any version.
+
 ## Known gaps
 
 - Class options (fighting styles, invocations, …) are not in `ddb_lookup`; a character's own picks are
   in `ddb_get_character_features`.
+- A homebrew spell given only to a subclass is found only if it is on a party member's sheet.
 - Rules lookup covers the 2024 glossary and D&D Beyond's own rule tables, not sourcebook chapters.
 - There is no tool for joining a campaign.
 

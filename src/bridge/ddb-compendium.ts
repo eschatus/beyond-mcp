@@ -58,7 +58,8 @@ async function mapLimited<T, R>(items: T[], fn: (item: T) => Promise<R>): Promis
 }
 
 const cache = new Map<string, { at: number; value: Promise<any> }>();
-export function clearCompendiumForTests(): void { cache.clear(); }
+/** Forget every list. The homebrew writers call this, since those lists include the account's own creations. */
+export function clearCompendium(): void { cache.clear(); }
 
 function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
@@ -132,12 +133,14 @@ async function rules(): Promise<CompendiumEntry[]> {
   if (!res.ok) throw new Error(`ddb-compendium: rules glossary → ${res.status}`);
   const glossary = parseGlossary(await res.text());
   if (!glossary.length) throw new Error("ddb-compendium: the rules glossary page has no entries; its layout has changed");
-  // rule-data fills in what the glossary leaves out: weapon properties and masteries, cover, …
+  // rule-data fills in what the glossary leaves out: cover, damage types, … Weapon properties always
+  // stay, because a shared name means something else there ("Reach", the creature's and the weapon's).
   const known = new Set(glossary.map((g) => normalizeName(g.name)));
-  const extra = (["weaponProperties", "basicActions", "conditions", "rules"] as const)
+  const weapon = ((data.weaponProperties ?? []) as any[]).map((x) => entry("rule", x, { details: "weapon property" }));
+  const extra = (["basicActions", "conditions", "rules"] as const)
     .flatMap((set) => ((data[set] ?? []) as any[]).map((x) => entry("rule", x.definition ?? x)))
-    .filter((r) => r.text && !known.has(normalizeName(r.name)));
-  return [...glossary, ...extra];
+    .filter((r) => !known.has(normalizeName(r.name)));
+  return [...glossary, ...[...weapon, ...extra].filter((r) => r.text)];
 }
 
 const LOADERS: Record<Kind, () => Promise<CompendiumEntry[]>> = {
@@ -160,7 +163,11 @@ const LOADERS: Record<Kind, () => Promise<CompendiumEntry[]>> = {
   rule: rules,
 };
 
-/** Every spell on any class's list. There is no "all spells" route, so it is the union over caster classes. */
+/**
+ * Every spell on any class's list. There is no "all spells" route, so it is the union over caster classes.
+ * Subclass lists are not read (250 of them, ~1 MB each; 18 sampled live added nothing), so a homebrew
+ * spell given only to a subclass is missed unless it is on a sheet.
+ */
 export function compendiumSpells(): Promise<SpellText[]> {
   return cached("spells", async () => {
     const casters = (await classes()).filter((c) => c.canCastSpells || c.spellCastingAbilityId);
