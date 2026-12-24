@@ -26,8 +26,8 @@ const CATALOG: Record<string, any[]> = {
   ],
   spells: [
     { id: 21171496, entityTypeId: 435869154, definition: { id: 2618971, name: "Guidance" } },
-    { id: 21171070, entityTypeId: 435869154, definition: { id: 2618900, name: "Bless" } },
   ],
+  "always-known-spells": [{ id: 21171070, entityTypeId: 435869154, definition: { id: 2618900, name: "Bless" } }],
 };
 
 export interface Call { method: string; route: string; body: any }
@@ -37,7 +37,7 @@ export function fakeCharacterService() {
   /** Routes that should fail with a 400, and routes DDB "accepts" without storing. */
   const failing = new Set<string>(), ignoring = new Set<string>();
   let sheet: any = null;
-  let nextItem = 1140695297;
+  let nextItem = 1140695297, nextInstance = 538848797;
 
   const blank = () => ({
     id: CHAR, name: "", race: null, background: null, classes: [], feats: [], inventory: [], characterValues: [],
@@ -60,6 +60,7 @@ export function fakeCharacterService() {
     const c = sheet.choices[group].find((x: any) => x.id === b.choiceKey && x.type === b.type);
     if (!c) return false;
     c.optionValue = Number(b.choiceValue);
+    if (c.type === 3) c.id = `${c.id.split("-").slice(0, 2).join("-")}-${nextInstance++}`;   // live: an answered option choice is renamed
     if (c.type === 7) { sheet.classes[0].subclassDefinition = CATALOG.subclasses.find((s) => s.id === c.optionValue); }
     if (c.type === 6) {
       sheet.feats.push({ definition: CATALOG.feats.find((f) => f.id === c.optionValue) });
@@ -78,8 +79,11 @@ export function fakeCharacterService() {
       const feature = (id: number, name: string) => ({ definition: { id, name } });
       sheet.classes.push({ id: CLASS_MAP, level: b.level, definition: def, subclassDefinition: null,
         classFeatures: [feature(10292195, "Core Cleric Traits"), feature(10292197, "Divine Order"), feature(10292199, "Cleric Subclass"), feature(10292200, "Ability Score Improvement")] });
+      // Live: a setting-book system arrives as a feat with an unanswered, unmarked choice.
+      sheet.feats.push({ definition: { id: 2048517, name: "Dark Bargain", categories: [{ tagName: "__DISGUISE_FEAT" }] } });
+      sheet.choices.feat.push(choice("3-316418", 2048517, FEAT, 3));
       sheet.classSpells.push({ characterClassId: CLASS_MAP, spells: [] });
-      sheet.choices.class.push(choice("skill", 10292195, FEATURE, 2, { optionIds: [6113, 6114] }), choice("order", 10292197, FEATURE, 3));
+      sheet.choices.class.push(choice("skill", 10292195, FEATURE, 2, { optionIds: [6113, 6114] }), choice("3-1675300", 10292197, FEATURE, 3));
     },
     "PUT class/level": (b) => {
       sheet.classes[0].level = b.level;
@@ -92,11 +96,12 @@ export function fakeCharacterService() {
     "PUT race/trait/choice": (b) => answer("race", b),
     "PUT background/choice": (b) => answer("background", b),
     "PUT race": (b) => {
-      sheet.race = { ...CATALOG.races.find((r) => r.entityRaceId === b.entityRaceId), racialTraits: [{ definition: { id: 13856162, name: "Size" } }] };
-      sheet.choices.race = [choice("size", 13856162, TRAIT, 2), choice("extra", 13856162, TRAIT, 2, { isOptional: true })];
+      sheet.race = { ...CATALOG.races.find((r) => r.entityRaceId === b.entityRaceId), racialTraits: [{ definition: { id: 13856162, name: "Size" } }, { definition: { id: 13856166, name: "Ability Score Increases", categories: [{ tagName: "__INITIAL_ASI" }] } }] };
+      sheet.choices.race = [choice("species-asi", 13856166, TRAIT, 3), choice("size", 13856162, TRAIT, 2), choice("extra", 13856162, TRAIT, 2, { isOptional: true })];
     },
     "PUT background": (b) => {
       sheet.background = { definition: CATALOG.backgrounds.find((x) => x.id === b.backgroundId) };
+      sheet.feats.push({ definition: { id: 1789139, name: "Ability Score Improvements", categories: [{ tagName: "__INITIAL_ASI" }] } });
       sheet.choices.background = [choice("bg", b.backgroundId, BACKGROUND, 2)];
     },
     "PUT character/ability-score/type": () => { for (const s of sheet.stats) s.value = null; },
@@ -121,7 +126,7 @@ export function fakeCharacterService() {
       return reply(200, { foundCharacters: sheet ? [{ characterId: CHAR, name: sheet.name, level: sheet.classes[0]?.level, armorClass: 16, hitPointInfo: { current: maxHp(), maximum: maxHp(), temp: 0 } }] : [] });
     }
     const route = url.split("/character/v5/")[1];
-    const data = route.match(/^game-data\/([a-z]+)\?/)?.[1];
+    const data = route.match(/^game-data\/([a-z-]+)\?/)?.[1];
     if (data) return reply(200, { success: true, data: CATALOG[data] });
     const method = opts.method ?? "GET", body = JSON.parse(opts.body ?? "{}"), key = `${method} ${route}`;
     calls.push({ method, route, body });

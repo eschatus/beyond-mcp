@@ -47,7 +47,12 @@ and carry `characterId` in the body (omitted below).
 Redaction hid string values, so these come from elsewhere. The live check exercises the first four, and
 every write is read back, so a wrong one fails with an error.
 
-- `choiceKey` is the choice's `id` on the sheet.
+- `choiceKey` is the choice's `id` on the sheet (live-verified). Answering an option choice renames it
+  (`3-1675300` → `3-1675300-538848797`), so read it back by component, type and the first two segments.
+- For a class that prepares from its whole list, `game-data/spells` lists only the cantrips; the levelled
+  spells are in `game-data/always-known-spells` (live-verified for the 2024 cleric).
+- Setting-book systems arrive as feats tagged `__DISGUISE_FEAT` with unanswered choices that nobody has
+  to answer. A 2024 species' `__INITIAL_ASI` trait does not count when the background has its own.
 - A choice's options are the `choiceDefinitions` entry whose id is `{componentTypeId}-{type}`, limited to
   `optionIds` (ddb-importer reads the sheet this way).
 - A renamed item's `valueId` / `valueTypeId` are its inventory `id` / `entityTypeId`, as strings (ditto).

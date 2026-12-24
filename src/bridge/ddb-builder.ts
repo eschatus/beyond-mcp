@@ -19,6 +19,7 @@ const BASE_SCORE = 1;                     // ability-score `type`
 const CUSTOM_NAME = 8;                    // custom/value typeId
 const CHOICE_FEAT = 6;                    // choice types whose options are a catalogue, not on the sheet
 const CHOICE_SUBCLASS = 7;
+const INITIAL_ASI = "__INITIAL_ASI";      // tags the feature that grants a character's starting ability increases
 
 const READ_BACK_DELAYS_MS = [500, 1500, 4000];
 let delays: readonly number[] = READ_BACK_DELAYS_MS;
@@ -76,9 +77,15 @@ const catalog = {
   // Species and items need both ids: item ids repeat between armor, weapons and gear.
   species: async () => (await gameData("races?sharingSetting=2")).map((raw): Entry => ({ key: `${raw.entityRaceTypeId}:${raw.entityRaceId}`, name: raw.fullName ?? "", raw })),
   items: async () => (await gameData("items?sharingSetting=2")).map((raw): Entry => ({ key: `${raw.entityTypeId}:${raw.id}`, name: raw.name ?? "", raw })),
-  spells: async (classId: number, classLevel: number) =>
-    (await gameData(`spells?sharingSetting=2&classId=${classId}&classLevel=${classLevel}`))
-      .map((raw): Entry => ({ key: String(raw.definition?.id), name: raw.definition?.name ?? "", raw })),
+  // For a class that prepares from its whole list (cleric, druid), `spells` holds only the cantrips and
+  // the levelled spells are in `always-known-spells`. Other classes repeat spells across the two.
+  spells: async (classId: number, classLevel: number) => {
+    const query = `sharingSetting=2&classId=${classId}&classLevel=${classLevel}`;
+    const [listed, known] = await Promise.all([gameData(`spells?${query}`), gameData(`always-known-spells?${query}`)]);
+    const byDefinition = new Map<string, Entry>();
+    for (const raw of [...known, ...listed]) byDefinition.set(String(raw.definition?.id), { key: String(raw.definition?.id), name: raw.definition?.name ?? "", raw });
+    return [...byDefinition.values()];
+  },
 };
 
 // --- read-back ---
@@ -124,7 +131,7 @@ export function summarizeSheet(sheet: any) {
     classes: ((sheet.classes ?? []) as any[]).map((c) => ({ name: c.definition?.name, level: c.level, subclass: c.subclassDefinition?.name ?? null })),
     baseAbilityScores: base,
     missing,
-    pendingChoices: sheetChoices(sheet).filter((c) => c.raw.optionValue == null && !c.raw.isOptional).length,
+    pendingChoices: sheetChoices(sheet).filter((c) => c.raw.optionValue == null && !c.optional).length,
   };
 }
 
@@ -237,21 +244,33 @@ export async function setAbilityScores(characterId: number, scores: AbilityScore
 // --- choices ---
 
 const GROUPS = ["class", "race", "background", "feat"] as const;
-interface SheetChoice { group: (typeof GROUPS)[number]; raw: any; from: string; owner?: any }
+interface SheetChoice { group: (typeof GROUPS)[number]; raw: any; from: string; optional: boolean; owner?: any }
+
+/**
+ * Setting-book systems (Dark Bargain, Faction Renown, …) that D&D Beyond attaches as feats to every
+ * character with a class. Nobody has to answer their choices, though the sheet does not mark them optional.
+ */
+const isDisguiseFeat = (feat: any): boolean => hasTag(feat, "__DISGUISE_FEAT");
+const hasTag = (x: any, tag: string): boolean => ((x?.definition?.categories ?? []) as any[]).some((c) => c.tagName === tag);
 
 /** Every choice on the sheet that the captured routes can answer, with where it comes from. */
 function sheetChoices(sheet: any): SheetChoice[] {
   const classes = (sheet.classes ?? []) as any[];
+  // A 2024 species carries ability increases for use with an older background. When the background
+  // brings its own (as a feat), D&D Beyond ignores the species' ones, so nobody has to answer them.
+  const backgroundIncreases = ((sheet.feats ?? []) as any[]).some((f) => hasTag(f, INITIAL_ASI));
   return GROUPS.flatMap((group) => ((sheet.choices?.[group] ?? []) as any[]).map((raw): SheetChoice => {
     if (group === "class") {
       const feature = (c: any) => ((c.classFeatures ?? []) as any[]).find((f) => f.definition?.id === raw.componentId);
       const owner = classes.find(feature);
-      return { group, raw, owner, from: owner ? `${owner.definition?.name}: ${feature(owner).definition.name}` : `class feature ${raw.componentId}` };
+      return { group, raw, owner, optional: Boolean(raw.isOptional), from: owner ? `${owner.definition?.name}: ${feature(owner).definition.name}` : `class feature ${raw.componentId}` };
     }
-    const named = group === "race" ? ((sheet.race?.racialTraits ?? []) as any[]).find((t) => t.definition?.id === raw.componentId)?.definition?.name
-      : group === "feat" ? ((sheet.feats ?? []) as any[]).find((f) => f.definition?.id === raw.componentId)?.definition?.name
+    const feat = group === "feat" ? ((sheet.feats ?? []) as any[]).find((f) => f.definition?.id === raw.componentId) : undefined;
+    const trait = group === "race" ? ((sheet.race?.racialTraits ?? []) as any[]).find((t) => t.definition?.id === raw.componentId) : undefined;
+    const named = group === "race" ? trait?.definition?.name
+      : group === "feat" ? feat?.definition?.name
       : sheet.background?.definition?.name;
-    return { group, raw, from: named ?? `${group} ${raw.componentId}` };
+    return { group, raw, optional: Boolean(raw.isOptional) || isDisguiseFeat(feat) || (backgroundIncreases && hasTag(trait, INITIAL_ASI)), from: named ?? `${group} ${raw.componentId}` };
   }));
 }
 
@@ -281,7 +300,7 @@ export async function listChoices(characterId: number, includeAnswered = false) 
       choiceId: c.raw.id as string,
       from: c.from,
       label: (c.raw.label ?? null) as string | null,
-      optional: Boolean(c.raw.isOptional),
+      optional: c.optional,
       ...(c.raw.optionValue != null ? { answer: chosen?.name ?? c.raw.optionValue } : {}),
       // The feat catalogue is long and the same for every feat choice, so it is not repeated here.
       options: c.raw.type === CHOICE_FEAT ? `any of ${options.length} feats, by name`
@@ -313,6 +332,14 @@ async function putChoice(characterId: number, choice: SheetChoice, value: number
   }
 }
 
+/**
+ * What stays the same about a choice when it is answered. Its id does not: answering "3-1675300" turns
+ * it into "3-1675300-538848797" (live-observed), so only the first two segments identify it. Those
+ * repeat between components ("3-0" on several feats), hence the group and component.
+ */
+const choiceIdentity = (c: SheetChoice) =>
+  [c.group, c.raw.componentTypeId, c.raw.componentId, c.raw.type, String(c.raw.id).split("-").slice(0, 2).join("-")].join("|");
+
 export async function answerChoice(characterId: number, choiceId: string, option: Ref) {
   const sheet = await rtGetRawCharacter(characterId);
   const choice = sheetChoices(sheet).find((c) => c.raw.id === choiceId);
@@ -322,7 +349,7 @@ export async function answerChoice(characterId: number, choiceId: string, option
   if (!Number.isInteger(value)) throw new Error(`ddb-builder: option ${JSON.stringify(picked.key)} has no numeric id`);
   await putChoice(characterId, choice, value);
   const now = await readBack(characterId, "the choice", (s) => {
-    const stored = sheetChoices(s).find((c) => c.raw.id === choiceId);
+    const stored = sheetChoices(s).find((c) => choiceIdentity(c) === choiceIdentity(choice));
     return stored ? expectEq(`choice "${choice.from}"`, picked.key, stored.raw.optionValue == null ? null : String(stored.raw.optionValue)) : [`choice ${choiceId} is no longer on the sheet`];
   });
   return { ...summarizeSheet(now), answered: { from: choice.from, option: picked.name } };

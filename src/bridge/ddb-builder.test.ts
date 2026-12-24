@@ -139,6 +139,32 @@ describe("failures say what state the character is in", () => {
     await expect(b.answerChoice(CHAR, "skill", "Medicine")).rejects.toThrow(/reads back differently/);
   });
 
+  it("follows a choice whose id changes when it is answered, and can change the answer", async () => {
+    await b.createCharacter("zz test");
+    await b.setClass(CHAR, cleric, 1);
+    expect((await b.answerChoice(CHAR, "3-1675300", "Protector")).answered.option).toBe("Protector");
+    const again = (await b.listChoices(CHAR, true)).choices.find((c) => c.answer === "Protector")!;
+    expect(again.choiceId).toBe("3-1675300-538848797");
+    expect((await b.answerChoice(CHAR, again.choiceId, "Thaumaturge")).answered.option).toBe("Thaumaturge");
+  });
+
+  it("lists a setting-book system's choices as optional and does not count them as pending", async () => {
+    await b.createCharacter("zz test");
+    await b.setClass(CHAR, cleric, 1);
+    const { choices, pendingChoices } = await b.listChoices(CHAR);
+    expect(choices.find((c) => c.from === "Dark Bargain")?.optional).toBe(true);
+    expect(pendingChoices).toBe(choices.filter((c) => !c.optional).length);
+  });
+
+  it("a species' ability increases stop being required once the background brings its own", async () => {
+    await b.createCharacter("zz test");
+    await b.setSpecies(CHAR, "Elf");
+    const optional = async () => (await b.listChoices(CHAR)).choices.find((c) => c.choiceId === "species-asi")?.optional;
+    expect(await optional()).toBe(false);
+    await b.setBackground(CHAR, "Acolyte");
+    expect(await optional()).toBe(true);
+  });
+
   it("delete needs the exact current name", async () => {
     await b.createCharacter("zz test");
     await expect(b.deleteCharacter(CHAR, "Someone Else")).rejects.toThrow(/Nothing was deleted/);

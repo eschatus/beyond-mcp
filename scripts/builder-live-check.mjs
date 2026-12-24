@@ -35,11 +35,17 @@ export async function runLiveCheck(client, { keep = false, log = console.log } =
 
     // Answer everything required, first unused option each time. Answers can open new choices.
     const used = new Set();
-    let state;
+    let state, stale = 0;
     for (let i = 0; ; i++) {
       state = await call("ddb_list_character_choices", { ddbCharId });
       const next = state.choices.find((c) => !c.optional);
-      if (!next) break;
+      if (!next) {
+        // Reads can lag writes and serve the sheet as it was before the build: no choices, parts missing.
+        if (!state.missing.length || ++stale > 5) break;
+        log(`     stale read? missing ${state.missing.join(", ")}`);
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
       if (i >= 60) throw new Error(`still ${state.pendingChoices} choices pending after ${i} answers`);
       const options = Array.isArray(next.options) ? next.options.map((o) => typeof o === "string" ? o : { value: o.value }) : [FEAT];
       const slot = (o) => `${next.from}|${JSON.stringify(o)}`;
@@ -49,7 +55,7 @@ export async function runLiveCheck(client, { keep = false, log = console.log } =
       log(`     ${next.from}: ${JSON.stringify(option)}`);
       await call("ddb_answer_character_choice", { ddbCharId, choiceId: next.choiceId, option });
     }
-    check(state.missing.length === 0, "nothing missing from the build");
+    check(state.missing.length === 0, `nothing missing from the build${state.missing.length ? ` (${state.missing.join(", ")})` : ""}`);
 
     await call("ddb_set_character_spell", { ddbCharId, spell: { value: "2618971" }, action: "add" });
     await call("ddb_set_character_spell", { ddbCharId, spell: { value: "2618900" }, action: "prepare" });
