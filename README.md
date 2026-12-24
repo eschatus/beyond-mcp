@@ -155,7 +155,9 @@ rejected, and never falls back to a browser.
 ### Getting the cookie
 
 There is no harvester in this repo. Any app with a user in front of it can write the file;
-otherwise copy the cookie by hand, which takes a minute:
+otherwise copy the cookie by hand, which takes a minute. In a checkout, `npm run furnish:cookie` does
+steps 4 and 5 for you: paste the value (it is not shown), and once D&D Beyond accepts it the script
+writes `<DDB_DATA_DIR>/ddb-cobalt.json`.
 
 1. Log in at `www.dndbeyond.com` with **"remember me"** ticked — that is the long-lived
    cookie.
@@ -164,7 +166,7 @@ otherwise copy the cookie by hand, which takes a minute:
    `CobaltSession=` prefix). It is `HttpOnly`, so `document.cookie` will not show it.
 3. Close the tab rather than logging out; logging out is likely to revoke the session.
 
-Check it before wiring anything up — a working cookie exchanges for a JWT:
+4. Check it before wiring anything up — a working cookie exchanges for a JWT:
 
 ```sh
 curl -s -X POST https://auth-service.dndbeyond.com/v1/cobalt-token \
@@ -172,7 +174,7 @@ curl -s -X POST https://auth-service.dndbeyond.com/v1/cobalt-token \
 # → {"token":"eyJ…","ttl":300}
 ```
 
-Then supply it one of two ways:
+5. Then supply it one of two ways:
 
 - **`DDB_COBALT`** in the MCP client's `env` block (see Quick start). Simplest; changing it
   means restarting the server.

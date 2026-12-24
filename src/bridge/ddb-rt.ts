@@ -49,8 +49,8 @@ export class CobaltUnavailableError extends Error {}
 // DevTools by hand is as valid a source as the gem (README "Getting the cookie").
 const supplyHint = () =>
   `This server never opens a browser — copy the CobaltSession cookie value from a logged-in ` +
-  `www.dndbeyond.com session (DevTools → Application/Storage → Cookies) and either set DDB_COBALT ` +
-  `or write {"cookie":"<value>"} to ${cobaltFile()}, then retry. See README "Getting the cookie".`;
+  `www.dndbeyond.com session (DevTools → Application/Storage → Cookies) and either set DDB_COBALT, ` +
+  `run "npm run furnish:cookie" in a checkout of this server, or write {"cookie":"<value>"} to ${cobaltFile()}, then retry. See README "Getting the cookie".`;
 
 function noCobaltError(reason: "absent" | "rejected"): CobaltUnavailableError {
   const what = reason === "absent"
@@ -114,7 +114,7 @@ function peekCobalt(): string | null {
 interface JwtCache { token: string; expiresAt: number }
 let _jwt: JwtCache | null = null;
 
-async function exchangeForJwt(cobalt: string): Promise<{ token: string; ttl: number }> {
+export async function exchangeForJwt(cobalt: string): Promise<{ token: string; ttl: number }> {
   const res = await fetch(AUTH_SVC, {
     method: "POST",
     headers: { ...BASE_HEADERS, "Content-Type": "application/json", Cookie: `CobaltSession=${cobalt}` },
