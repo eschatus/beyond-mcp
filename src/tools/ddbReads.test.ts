@@ -122,6 +122,16 @@ describe("ddb_get_character_features", () => {
       { name: "Darkvision", source: "race" },
     ]);
   });
+  it("leaves out setting-book feats the character never took up", async () => {
+    const disguise = (id: number, name: string) => ({ definition: { id, name, categories: [{ tagName: "__DISGUISE_FEAT" }] } });
+    rt.rtGetRawCharacter.mockResolvedValue(sheet({
+      feats: [disguise(1, "Dark Bargain"), disguise(2, "Weapon Mastery"), disguise(3, "Circle Magic")],
+      choices: { feat: [{ componentId: 1, optionValue: null }, { componentId: 2, optionValue: null }, { componentId: 2, optionValue: 7 }] },
+    }));
+    const { features } = await call("ddb_get_character_features", { ddbCharId: 1 });
+    expect(features.filter((f: any) => f.source === "feat").map((f: any) => f.name)).toEqual(["Weapon Mastery", "Circle Magic"]);
+  });
+
   it("full adds descriptions", async () => {
     expect((await call("ddb_get_character_features", { ddbCharId: 1, full: true })).features[0].description).toBe("Heal.");
   });

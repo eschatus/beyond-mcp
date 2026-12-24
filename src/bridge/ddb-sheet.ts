@@ -69,12 +69,19 @@ export function characterFeatures(raw: any, full = false): SheetFeature[] {
     ...(full ? { description: htmlToText(def.description || def.snippet) } : {}),
   });
   const visible = (x: any) => x.definition && !x.definition.hideInSheet;
+  // Setting-book systems (Dark Bargain, Faction Renown, …) sit on every sheet as "disguise" feats with
+  // unanswered choices. The character has one only once a choice is made (Weapon Mastery works this way).
+  const taken = (f: any) => {
+    if (!(f.definition.categories ?? []).some((c: any) => c.tagName === "__DISGUISE_FEAT")) return true;
+    const choices = ((raw.choices?.feat ?? []) as any[]).filter((c) => c.componentId === f.definition.id);
+    return !choices.length || choices.some((c) => c.optionValue != null);
+  };
   return [
     ...((raw.classes ?? []) as any[]).flatMap((c) => ((c.classFeatures ?? []) as any[])
       .filter((f) => visible(f) && (f.definition.requiredLevel ?? 0) <= c.level)
       .map((f) => map(f.definition, { source: "class", className: c.definition?.name }))),
     ...((raw.options?.class ?? []) as any[]).filter(visible).map((o) => map(o.definition, { source: "class", chosenOption: true })),
-    ...((raw.feats ?? []) as any[]).filter(visible).map((f) => map(f.definition, { source: "feat" })),
+    ...((raw.feats ?? []) as any[]).filter((f) => visible(f) && taken(f)).map((f) => map(f.definition, { source: "feat" })),
     ...((raw.race?.racialTraits ?? []) as any[]).filter(visible).map((t) => map(t.definition, { source: "race" })),
   ];
 }
