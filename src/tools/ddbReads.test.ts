@@ -21,6 +21,8 @@ vi.mock("../bridge/ddb-gamelog.js", async (original) => ({
 
 import { buildServer } from "../server.js";
 import { clearSheetCacheForTests } from "../bridge/ddb-spell-lookup.js";
+import { clearCompendium } from "../bridge/ddb-compendium.js";
+import { ajaxPost } from "../bridge/ddb-homebrew-core.js";
 
 async function callRaw(name: string, args: Record<string, unknown>) {
   const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -72,6 +74,7 @@ const ATTACK = { name: "Longsword", toHit: 7, damage: { type: "Slashing", value:
 beforeEach(() => {
   for (const f of Object.values(rt)) f.mockReset();
   clearSheetCacheForTests();
+  clearCompendium();
   rt.rtGetRawCharacter.mockImplementation(async (id: number) => sheet({ id }));
   scds({ foundCharacters: [{ characterId: 1, armorClass: 19, attacks: [ATTACK] }] });
 });
@@ -190,6 +193,120 @@ describe("ddb_lookup_spell", () => {
     roster(2);
     rt.rtGetRawCharacter.mockRejectedValue(new Error("cookie was rejected"));
     expect(await callRaw("ddb_lookup_spell", { name: "cloudkill", campaignId: "9" })).toMatchObject({ isError: true, text: expect.stringContaining("cookie was rejected") });
+  });
+});
+
+describe("the compendium", () => {
+  const src = (sourceId: number) => [{ sourceId }];
+  const listing = (...names: Array<[number, string, object?]>) => names.map(([id, name, extra]) => ({ definition: spell(id, name, extra) }));
+  const DATA: Record<string, unknown> = {
+    "classes": [
+      { id: 1, name: "Cleric", canCastSpells: true, sources: src(145), classFeatures: [{ id: 50, name: "Channel Divinity", requiredLevel: 2, description: "<p>Channel.</p>", moreDetailsUrl: "/classes/1-cleric#cd" }] },
+      { id: 2, name: "Wizard", canCastSpells: true, sources: src(1), classFeatures: [] },
+      { id: 3, name: "Rogue", sources: src(1), classFeatures: [{ id: 60, name: "Sneak Attack", requiredLevel: 1, description: "<p>Extra 1d6.</p>" }] },
+    ],
+    "spells 1": listing([100, "Guidance", { level: 0 }]),
+    "always-known-spells 1": listing([101, "Bless", { level: 1 }]),
+    "spells 2": listing([102, "Wish", { level: 9 }], [10, "Cloudkill"]),
+    "subclasses 1": [{ id: 9, name: "Life Domain", sources: src(145), classFeatures: [{ id: 50, name: "Channel Divinity", description: "again" }, { id: 51, name: "Preserve Life", description: "<p>Heal.</p>" }] }],
+    "subclasses 2": [], "subclasses 3": [],
+    "feats": [
+      { id: 41, name: "Sentinel", description: "<p>Old.</p>", sources: src(1), prerequisites: [] },
+      { id: 42, name: "Sentinel", description: "<p>New.</p>", sources: src(145), prerequisites: [{ description: "Level 4+" }] },
+    ],
+    "items": [{ id: 5, name: "Cloak of Displacement", magic: true, type: "Wondrous item", rarity: "Rare", canAttune: true, description: "<p>Illusion.</p>", sources: src(145) }],
+    "races": Array.from({ length: 8 }, (_, i) => ({ fullName: `Species ${i}`, sources: src(1), racialTraits: [{ definition: { name: "Languages", description: `Common and ${i}.` } }, { definition: { name: "Darkvision", description: "60 ft." } }] })),
+    "rule-data": {
+      rulesets: [{ id: 1, name: "5.5e" }, { id: 2, name: "5e" }], sources: [{ id: 145, rulesetId: 1 }, { id: 1, rulesetId: 2 }],
+      weaponProperties: [{ name: "Topple", description: "<p>Prone.</p>" }, { name: "Next", description: "<p>Weapon.</p>" }], conditions: [{ definition: { name: "Grappled", description: "duplicate" } }], basicActions: [], rules: [],
+    },
+  };
+  const GLOSSARY = `<h3 class="x" id="GrappledCondition" data-content-chunk-id="c1"><a href="#GrappledCondition"></a>Grappled [Condition]</h3><p>Speed 0.</p><h3 id="Next">Next</h3><p>n</p><!-- FOOTER --><p>junk</p>`;
+  const down = new Set<string>();
+  beforeEach(() => {
+    down.clear();
+    rt.rtRawFetch.mockImplementation(async (url: string) => {
+      const u = new URL(url), path = u.pathname.split("/").pop()!, id = u.searchParams.get("classId") ?? u.searchParams.get("baseClassId");
+      const key = id ? `${path} ${id}` : path;
+      if (down.has(path)) return new Response("", { status: 503 });
+      if (path === "rules-glossary") return new Response(GLOSSARY);
+      if (!(key in DATA)) throw new Error(`unexpected fetch ${key}`);
+      return new Response(JSON.stringify({ data: DATA[key] }));
+    });
+  });
+  const lookup = (args: object) => call("ddb_lookup", args as Record<string, unknown>);
+
+  it("finds a spell nobody has, with and without a campaign, and never fetches for one somebody has", async () => {
+    rt.rtGetCampaignCharacters.mockResolvedValue([{ id: 1, characterName: "C1" }]);
+    expect(await call("ddb_lookup_spell", { name: "cloudkill", campaignId: "9" })).not.toHaveProperty("compendiumSearched");
+    expect(rt.rtRawFetch).not.toHaveBeenCalled();
+    expect(await call("ddb_lookup_spell", { name: "wish", campaignId: "9" })).toMatchObject({ match: "exact", compendiumSearched: true, sheetsSearched: 1, spells: [{ name: "Wish", onSheets: [] }] });
+    // Bless is only on the prepared-caster list.
+    expect(await call("ddb_lookup_spell", { name: "bless" })).toMatchObject({ match: "exact", sheetsSearched: 0, spells: [{ id: 101 }] });
+  });
+
+  it("a campaign with no characters still gets the compendium", async () => {
+    rt.rtGetCampaignCharacters.mockResolvedValue([]);
+    expect(await call("ddb_lookup_spell", { name: "wish", campaignId: "9" })).toMatchObject({ match: "exact", sheetsSearched: 0 });
+  });
+
+  it("a homebrew write drops the cached lists", async () => {
+    await lookup({ name: "sentinel", kind: "feat" });
+    const feats = () => rt.rtRawFetch.mock.calls.filter(([u]) => u.includes("/feats")).length;
+    await lookup({ name: "sentinel", kind: "feat" });
+    expect(feats()).toBe(1);
+    const site = { cookie: () => "t", fetch: async () => new Response(JSON.stringify({ RedirectUrl: "/x" })) };
+    await ajaxPost(site as never, "/x", "test");
+    await lookup({ name: "sentinel", kind: "feat" });
+    expect(feats()).toBe(2);
+  });
+
+  it("says so when the compendium is down, instead of a conclusive miss", async () => {
+    down.add("classes");
+    rt.rtGetCampaignCharacters.mockResolvedValue([{ id: 1, characterName: "C1" }]);
+    expect(await call("ddb_lookup_spell", { name: "wish", campaignId: "9" })).toMatchObject({ match: "none", compendiumError: expect.stringContaining("503") });
+    expect((await callRaw("ddb_lookup_spell", { name: "wish" })).isError).toBe(true);
+    down.clear();   // a failure is not cached
+    expect((await call("ddb_lookup_spell", { name: "wish" })).match).toBe("exact");
+  });
+
+  it("returns every edition of a feat, and an item's details", async () => {
+    expect((await lookup({ name: "sentinel" })).results).toEqual([
+      { kind: "feat", name: "Sentinel", edition: "5e", text: "Old." },
+      { kind: "feat", name: "Sentinel", edition: "5.5e", details: "Level 4+", text: "New." },
+    ]);
+    expect((await lookup({ name: "cloak of displacement" })).results[0]).toMatchObject({ kind: "item", details: "Wondrous item, Rare; requires attunement" });
+  });
+
+  it("finds class and subclass features once each", async () => {
+    expect((await lookup({ name: "Channel Divinity" })).results).toEqual([
+      { kind: "feature", name: "Channel Divinity", from: "Cleric", edition: "5.5e", details: "level 2", url: "https://www.dndbeyond.com/classes/1-cleric#cd", text: "Channel." }]);
+    expect((await lookup({ name: "preserve life" })).results[0].from).toBe("Life Domain (Cleric)");
+  });
+
+  it("finds rules: the glossary first, rule-data for what it lacks", async () => {
+    expect((await lookup({ name: "grappled" })).results).toEqual([{
+      kind: "rule", name: "Grappled [Condition]", edition: "5.5e", text: "Speed 0.",
+      url: "https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary#GrappledCondition",
+    }]);
+    expect((await lookup({ name: "topple", kind: "rule" })).results[0].text).toBe("Prone.");
+    // A weapon property that shares a glossary name is a different rule: both come back.
+    expect((await lookup({ name: "next" })).results).toMatchObject([{ text: "n" }, { text: "Weapon.", details: "weapon property" }]);
+  });
+
+  it("merges identical wording, and leaves text out when too many entries share a name", async () => {
+    expect((await lookup({ name: "darkvision" })).results).toHaveLength(1);
+    const many = await lookup({ name: "languages" });
+    expect(many.results).toHaveLength(8);
+    expect(many.results[0]).not.toHaveProperty("text");
+    expect(many.note).toMatch(/Pass kind, or from/);
+    expect((await lookup({ name: "languages", from: "species 3" })).results).toMatchObject([{ text: "Common and 3." }]);
+  });
+
+  it("suggests near names, and names a kind it could not search", async () => {
+    down.add("items");
+    expect(await lookup({ name: "sentinal" })).toMatchObject({ match: "none", suggestions: ["Sentinel"], unavailable: [{ kind: "item" }] });
+    expect((await callRaw("ddb_lookup", { name: "x", kind: "item" })).isError).toBe(true);
   });
 });
 

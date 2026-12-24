@@ -4,6 +4,7 @@ import { getCharacter } from "../bridge/dndbeyond.js";
 import { rtGetCharacterSnapshot } from "../bridge/ddb-scds.js";
 import { characterActions, characterFeatures } from "../bridge/ddb-sheet.js";
 import { lookupSpell } from "../bridge/ddb-spell-lookup.js";
+import { KINDS, lookupCompendium } from "../bridge/ddb-compendium.js";
 import { defaultCampaignId, text } from "./helpers.js";
 
 // What a character can DO and what it SAYS: actions, features and spell text. All reads.
@@ -37,12 +38,19 @@ export function registerDdbSheetTools(server: McpServer): void {
 
   server.tool(
     "ddb_lookup_spell",
-    "Get a spell's full text by name (\"what does Cloudkill do?\"), with level, casting time, range, components, duration and who has it. Searches the spells on the PARTY'S SHEETS, not the whole compendium: match \"none\" means nobody in the campaign has it, not that it doesn't exist. Ignores case, spaces and punctuation. Exact match first, then partial; otherwise `suggestions` lists near names. Returns one entry per version if the party holds both the 2014 (legacy) and 2024 text.",
-    { name: z.string().min(1), campaignId: z.string().optional().describe("Campaign whose sheets to search. Defaults to DDB_CAMPAIGN_ID.") },
-    async ({ name, campaignId }) => {
-      const id = campaignId ?? defaultCampaignId();
-      if (!id) return text("No campaignId given and DDB_CAMPAIGN_ID is not set — pass campaignId (find it with ddb_list_campaigns).");
-      return text(JSON.stringify(await lookupSpell(name, id)));
+    "Get a spell's full text by name (\"what does Cloudkill do?\"), with level, casting time, range, components and duration. Searches the campaign's sheets first, so `onSheets` says who has it; if nobody has that exact spell it searches the whole compendium (compendiumSearched: true, onSheets empty; the first such lookup takes a few seconds). Ignores case, spaces and punctuation. Exact match first, then partial; otherwise `suggestions` lists near names. There can be one entry per version, 2014 (legacy) and 2024. For feats, items, class features and rules use ddb_lookup.",
+    { name: z.string().min(1), campaignId: z.string().optional().describe("Campaign whose sheets to search first. Defaults to DDB_CAMPAIGN_ID; with neither, only the compendium is searched.") },
+    async ({ name, campaignId }) => text(JSON.stringify(await lookupSpell(name, campaignId ?? defaultCampaignId()))),
+  );
+
+  server.tool(
+    "ddb_lookup",
+    "Get the text of a feat, item (magic or mundane), class or subclass feature, species trait, or rule by name: \"what does Sentinel do\", \"Cloak of Displacement\", \"Sneak Attack\", \"how does Grappled work\", \"Topple\". Rules cover the 2024 glossary (conditions, actions, areas, …), weapon properties and masteries, cover and damage types. Searches the whole compendium this D&D Beyond account can see, not the party. Exact match first, then partial; otherwise `suggestions`. Several entries can share a name (5e and 5.5e editions, different classes): each says its kind, edition and from. The first lookup of a kind takes a few seconds. For spells use ddb_lookup_spell; for monsters ddb_get_monster.",
+    {
+      name: z.string().min(1),
+      kind: z.enum(KINDS).optional().describe("Search one kind only: feat, item, feature (class/subclass), trait (species) or rule. Faster, and settles a shared name. Default: all."),
+      from: z.string().optional().describe("Only features or traits of this class, subclass or species, e.g. \"Rogue\"."),
     },
+    async ({ name, kind, from }) => text(JSON.stringify(await lookupCompendium(name, { kind, from }))),
   );
 }

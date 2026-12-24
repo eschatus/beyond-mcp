@@ -69,7 +69,8 @@ npm run serve                                   # HTTP server (:39210 /mcp, /eve
 
 ```
 src/tools/ddb.ts        lookup tools ──▶ src/bridge/dndbeyond.ts   domain mapping (parseStats,
-src/tools/ddbSheet.ts   actions/features/spell text ─▶ ddb-sheet.ts (pure), ddb-spell-lookup.ts
+src/tools/ddbSheet.ts   actions/features/spell text ─▶ ddb-sheet.ts (pure), ddb-spell-lookup.ts,
+                                          ddb-compendium.ts (whole lists, memory-cached) + name-match.ts
 src/tools/ddbPump.ts    pump tools        │                         mapRawMonster, HP math)
      │                                    ▼
      │                  src/bridge/ddb-rt.ts    auth (cobalt→JWT ttl 300s) + raw fetches

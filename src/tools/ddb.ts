@@ -62,7 +62,7 @@ export function registerDdbTools(server: McpServer): void {
 
   server.tool(
     "ddb_get_monster",
-    "Get monster stats from the D&D Beyond compendium by name or numeric id. Default: a compact HP/AC/CR snapshot with `saves`, the final saving-throw bonus for all six abilities (proficiency included; roll these as they are). full:true returns the whole statblock (ability scores, speed, senses, skills, languages, save proficiencies, traits/actions/reactions, resistances/immunities, art URL).",
+    "Get monster stats from the D&D Beyond compendium by name or numeric id. Default: a compact HP/AC/CR snapshot with `saves`, the final saving-throw bonus for all six abilities (proficiency included; roll these as they are). full:true returns the whole statblock (ability scores, speed, senses, skills, languages, save proficiencies, traits/actions/reactions, resistances/immunities, art URL). Includes the account's private homebrew.",
     {
       nameOrId: z.union([z.string(), z.number()]),
       full: z.boolean().optional().describe("Return the full statblock (default false — compact snapshot only)."),

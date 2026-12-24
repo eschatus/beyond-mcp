@@ -211,7 +211,9 @@ export async function rtGetRawCharacter(ddbCharId: number): Promise<any> {
 // Raw monster-service v1 record (by id) or the best name match (search). NOTE: monster-service uses
 // numeric-id fields and HTML *Description blobs — dndbeyond.ts maps it to DdbMonster.
  
-export async function rtGetMonster(nameOrId: string | number): Promise<any> {
+export async function rtGetMonster(ref: string | number): Promise<any> {
+  // Callers often send an id as a string; no monster's name is all digits.
+  const nameOrId = /^\d+$/.test(String(ref).trim()) ? Number(ref) : ref;
   const url = typeof nameOrId === "number"
     ? `${MON_SVC}?ids=${nameOrId}`
     : `${MON_SVC}?search=${encodeURIComponent(String(nameOrId))}&skip=0&take=10`;

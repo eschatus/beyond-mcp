@@ -74,3 +74,22 @@ describe("CobaltSession resolution", () => {
     expect(rt.rtSiteSession().cookie("CobaltSession")).toBe("from-env");
   });
 });
+
+describe("rtGetMonster", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("treats an id sent as a string as an id, not a name (#21)", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("cobalt-token")) return new Response(JSON.stringify({ token: "jwt", ttl: 300 }));
+      urls.push(url.split("?")[1]);
+      return new Response(JSON.stringify({ data: [{ id: 7040165, name: "Goblin" }] }));
+    }));
+    process.env.DDB_COBALT = "c";
+    const { rtGetMonster } = await load();
+    await rtGetMonster("7040165");
+    await rtGetMonster(7040165);
+    await rtGetMonster("Goblin");
+    expect(urls).toEqual(["ids=7040165", "ids=7040165", "search=Goblin&skip=0&take=10"]);
+  });
+});
