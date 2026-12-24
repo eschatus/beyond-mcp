@@ -35,3 +35,19 @@ describe("buildServer homebrew registration", () => {
     }
   });
 });
+
+describe("buildServer character-builder registration", () => {
+  const writes = (names: string[]) => names.filter((n) => /^ddb_(create|delete|set|remove|add|update|answer)_/.test(n) && !/_homebrew_/.test(n));
+
+  it("read-only install: listing choices only", async () => {
+    delete process.env.DDB_WRITES;
+    const names = await toolNames();
+    expect(names).toContain("ddb_list_character_choices");
+    expect(writes(names)).toEqual([]);
+  });
+
+  it("DDB_WRITES=enabled registers the builder tools", async () => {
+    process.env.DDB_WRITES = "enabled";
+    expect(writes(await toolNames())).toEqual(expect.arrayContaining(["ddb_create_character", "ddb_set_character_class", "ddb_answer_character_choice", "ddb_add_character_item"]));
+  });
+});

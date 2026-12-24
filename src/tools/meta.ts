@@ -30,6 +30,8 @@ export interface DdbPong {
     homebrewList: boolean;
     /** Homebrew types with create/update/delete tools on this instance (empty unless writes are on). */
     homebrewTypes: string[];
+    /** Character-building tools (ddb_create_character, ddb_set_character_class, …) are registered. Same gate as writes. */
+    characterBuilder: boolean;
   };
 }
 
@@ -45,6 +47,7 @@ export function pong(): DdbPong {
       homebrewMonsters: writesEnabled(),
       homebrewList: true,
       homebrewTypes: writesEnabled() ? [...HOMEBREW_WRITE_TYPES] : [],
+      characterBuilder: writesEnabled(),
     },
   };
 }

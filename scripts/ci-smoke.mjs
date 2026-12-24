@@ -23,7 +23,7 @@ await client.close();
 if (info?.version !== pkg) fail(`serverInfo.version ${info?.version} != ${pkg}`);
 const names = tools.map((t) => t.name);
 const writes = names.filter((n) =>
-  ["ddb_set_hp", "ddb_apply_condition", "ddb_remove_condition"].includes(n) ||
+  /^ddb_(set|apply|remove|create|update|delete|add|answer)_/.test(n) ||
   (/_homebrew_/.test(n) && n !== "ddb_list_homebrew"));
 if (writes.length) fail(`write tools registered without DDB_WRITES: ${writes.join(", ")}`);
 if (!names.includes("ddb_ping")) fail("ddb_ping missing from tools/list");
