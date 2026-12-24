@@ -111,6 +111,12 @@ ships as part of §2 instead.)
 
 ### 2. Character actions & attacks (weapon/spell attack list, to-hit/damage notations)
 
+> **Corrected 2026-12-23, when this shipped (v0.7.0).** Five captured v5 sheets show there is no
+> top-level `attacks[]`: that is Avrae's own model, not DDB's payload. `actions` is an object of
+> buckets (`race`, `class`, `background`, `item`, `feat`), beside a separate `customActions[]`.
+> `ddb_get_character_actions` takes attacks from SCDS (§6), which has no activation type. For §4,
+> `classFeatures[]` lists features up to level 20, so filter on `definition.requiredLevel`.
+
 **What the prior art does.** Beyond20's `src/dndbeyond/base/character.js` reads the Actions
 tab DOM (`.ct-combat-attack--item .ct-item-name` and sibling to-hit/damage nodes) and injects
 clickable roll buttons; `content-scripts/character.js` layers on request-building logic

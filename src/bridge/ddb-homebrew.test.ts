@@ -228,6 +228,33 @@ describe("createHomebrewMonster", () => {
   });
 });
 
+describe("monster languages", () => {
+  // "Common" labels two options on the live builder (ids 1 and 179).
+  const languages = (pairs: Array<[string, string]>) => {
+    fakeDdb();
+    site.routes.set("GET /entity/language/create/77-779871897", { status: 200, body: `<form method="post" action="/entity/language/create/77-779871897"><select id="field-language" name="language"><option value="">—</option>${pairs.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select><input id="field-note" name="note" value="" /></form>` });
+    site.routes.set("POST /entity/language/create/77-779871897", { status: 302, location: `${EDIT}#languages` });
+  };
+  const posted = () => (site.calls.find((c) => c.method === "POST" && c.path.startsWith("/entity/language"))!.body as URLSearchParams).get("language");
+  const create = (language: string | { value: string }) => createHomebrewMonster({ ...BASE, languages: [{ language }] });
+
+  it("takes a plain Common as the core language, and { value } for the other", async () => {
+    languages([["179", "Common"], ["1", "Common"]]);
+    rtGetHomebrewMonster.mockResolvedValue({ ...RAW, languages: [{ languageId: 1 }] });
+    await create("common");
+    expect(posted()).toBe("1");
+    site.calls.length = 0;
+    rtGetHomebrewMonster.mockResolvedValue({ ...RAW, languages: [{ languageId: 179 }] });
+    await create({ value: "179" });
+    expect(posted()).toBe("179");
+  });
+
+  it("still refuses any other repeated label, naming the monster and how to finish it", async () => {
+    languages([["46", "Cant"], ["137", "Cant"]]);
+    await expect(create("Cant")).rejects.toThrow(/monster 77 was created.*ambiguous.*46 .*137.*don't create it again.*ddb_update_homebrew_monster \(monsterId 77\)/);
+  });
+});
+
 describe("updateHomebrewMonster", () => {
   it("resolves the slugged edit page, saves, and REPLACES a provided sub-entry kind via ajax-post deletes", async () => {
     const state = fakeDdb({ editExtra: `<a href="/monster/movement/501/delete">x</a><a href="/monster/movement/502/delete">x</a><a href="/monster/skills/900/delete">x</a>` });
@@ -239,6 +266,16 @@ describe("updateHomebrewMonster", () => {
     const deletes = site.calls.filter((c) => /\/delete$/.test(c.path));
     expect(deletes.map((c) => c.path)).toEqual(["/monster/movement/501/delete", "/monster/movement/502/delete"]); // skills untouched
     expect(String(deletes[0].body)).toBe("request-verification-token=rvt");
+  });
+
+  it.each([
+    ["languages", "/entity/language/create/77-779871897", "field-language", { languages: [{ language: { value: "1799" } }] }],
+    ["skills", "/monster/skills/create/77", "field-skill", { skills: [{ skill: "Percepton", value: 4 }] }],
+  ])("refuses a bad entry in %s before saving or deleting anything", async (_kind, path, control, fields) => {
+    fakeDdb({ editExtra: `<a href="/entity/language/600/delete">x</a><a href="/monster/skills/900/delete">x</a>` });
+    site.routes.set(`GET ${path}`, { status: 200, body: `<form method="post" action="${path}"><select id="${control}" name="pick"><option value="">—</option><option value="179">Common</option></select><input id="field-value" name="value" value="" /></form>` });
+    await expect(updateHomebrewMonster(77, { armorClass: 14, ...fields })).rejects.toThrow(/option/);
+    expect(site.calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   it("changes only the given fields and verifies them", async () => {

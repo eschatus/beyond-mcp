@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import * as hb from "../bridge/ddb-homebrew.js";
 import { listHomebrew, HOMEBREW_TYPES, type HomebrewType } from "../bridge/ddb-homebrew-list.js";
-import { text } from "./helpers.js";
+import { text, optionChoice } from "./helpers.js";
 
 // D&D Beyond homebrew MONSTER tools — create / update / delete without the site's builder UX.
 // Registered only when DDB_WRITES=enabled (alongside the sheet writes). Primitives: they do
@@ -68,7 +68,7 @@ const fields = {
     value: z.number().int().min(1).describe("The statblock's TOTAL skill bonus (4 renders as +4)."),
     additionalBonus: z.number().int().optional(),
   })).optional(),
-  languages: z.array(z.object({ language: z.string().describe("Language label, e.g. \"Common\", \"Draconic\"."), note: z.string().optional() })).optional(),
+  languages: z.array(z.object({ language: optionChoice.describe("Language label, e.g. \"Common\" (the core one), \"Draconic\". For another label that repeats, pass { value } (the error lists the ids)."), note: z.string().optional() })).optional(),
 };
 
 // Update takes the same fields, all optional; a provided sub-entry list replaces that kind.
