@@ -41,7 +41,21 @@ export interface DdbCharacter {
 export function getMaxHp(char: DdbCharacter): number {
   const totalLevel = (char.classes ?? []).reduce((s, c) => s + c.level, 0);
   const conMod = Math.floor((finalAbilityScores(char).constitution - 10) / 2);
-  return char.overrideHitPoints ?? ((char.baseHitPoints ?? 0) + (char.bonusHitPoints ?? 0) + conMod * totalLevel);
+  return char.overrideHitPoints ?? ((char.baseHitPoints ?? 0) + (char.bonusHitPoints ?? 0) + conMod * totalLevel + perLevelHp(char, totalLevel));
+}
+
+// Hill Dwarf, Dwarven Toughness, Tough: N HP per character level. From a class feature (Draconic
+// Resilience) it is per level in that class.
+
+function perLevelHp(raw: any, totalLevel: number): number {
+  const sum = (mods: Modifier[], levels: (m: Modifier) => number) => mods
+    .filter((m) => m.type === "bonus" && m.subType === "hit-points-per-level" && m.value != null)
+    .reduce((s, m) => s + m.value! * levels(m), 0);
+  const fromClass = (raw.modifiers?.class ?? []) as Modifier[];
+  const owner = (m: Modifier) => ((raw.classes ?? []) as any[]).find((c) =>
+    ((c.classFeatures ?? []) as any[]).some((f) => f.definition?.id === m.componentId));
+  return sum(fromClass, (m) => owner(m)?.level ?? totalLevel)
+    + sum(allModifiers(raw).filter((m) => !fromClass.includes(m)), () => totalLevel);
 }
 
 export function getCurrentHp(char: DdbCharacter): number {
@@ -68,17 +82,31 @@ export interface DdbCharacterStats {
   conditions: string[];  // active condition names, lowercased
 }
 
-type Modifier = { type: string; subType: string; value: number | null };
+type Modifier = { type: string; subType: string; value: number | null; componentId?: number; componentTypeId?: number };
 
 // Every modifier the sheet applies, flattened across its source buckets.
 
 function allModifiers(raw: any): Modifier[] {
-  return [...(raw.modifiers?.race ?? []), ...(raw.modifiers?.class ?? []),
+  return [...speciesModifiers(raw), ...(raw.modifiers?.class ?? []),
           ...(raw.modifiers?.background ?? []), ...(raw.modifiers?.item ?? []),
           ...(raw.modifiers?.feat ?? []), ...(raw.modifiers?.condition ?? [])];
 }
 
-// Final ability scores: override > base + `<ability>-score` bonus modifiers. Shared by
+// A character gets starting ability increases once. When the background brings its own (2024, as a
+// feat), D&D Beyond ignores the species' ones, for 2014 and 2024 species alike (live-verified against
+// SCDS), but the sheet still lists their modifiers. Both sources carry the __INITIAL_ASI tag. A species
+// modifier names either the trait itself or an option chosen on it.
+
+function speciesModifiers(raw: any): Modifier[] {
+  const mods = (raw.modifiers?.race ?? []) as Modifier[];
+  const initialAsi = (x: any): boolean => ((x.definition?.categories ?? []) as any[]).some((c) => c.tagName === "__INITIAL_ASI");
+  if (!((raw.feats ?? []) as any[]).some(initialAsi)) return mods;
+  const traits = new Set(((raw.race?.racialTraits ?? []) as any[]).filter(initialAsi).map((t) => t.definition.id));
+  const options = new Set(((raw.options?.race ?? []) as any[]).filter((o) => traits.has(o.componentId)).map((o) => o.definition?.id));
+  return mods.filter((m) => !(m.subType?.endsWith("-score") && (traits.has(m.componentId) || options.has(m.componentId))));
+}
+
+// Final ability scores: override > base + `<ability>-score` bonus modifiers, raised to any `set`. Shared by
 // parseStats and getMaxHp so the two can never disagree about Constitution.
 
 function finalAbilityScores(raw: any, mods: Modifier[] = allModifiers(raw)): Record<string, number> {
@@ -94,6 +122,10 @@ function finalAbilityScores(raw: any, mods: Modifier[] = allModifiers(raw)): Rec
     let score = scores[ability] ?? 10;
     for (const m of mods) {
       if (m.type === "bonus" && m.subType === `${ability}-score` && m.value != null) score += m.value;
+    }
+    // "Your Constitution is 19 while you wear this amulet": a floor on the total, never a cut.
+    for (const m of mods) {
+      if (m.type === "set" && m.subType === `${ability}-score` && m.value != null) score = Math.max(score, m.value);
     }
     finalScores[ability] = score;
   }

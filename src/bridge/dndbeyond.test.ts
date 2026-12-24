@@ -90,6 +90,15 @@ describe("getMaxHp", () => {
     expect(getMaxHp(char)).toBe(48);
   });
 
+  it("an item that sets Constitution raises the total, bonuses included, and never lowers it", () => {
+    const hp = (set: number) => getMaxHp(makeChar({
+      baseHitPoints: 20, classes: [{ level: 4 }], stats: [{ id: 3, value: 14 }],
+      modifiers: { item: [{ type: "set", subType: "constitution-score", value: set }, { type: "bonus", subType: "constitution-score", value: 2 }] },
+    }));
+    expect(hp(19)).toBe(36);   // 19 (+4), not 21
+    expect(hp(12)).toBe(32);   // 16 (+3)
+  });
+
   it("honors overrideStats for Constitution", () => {
     // Base CON 8 overridden to 18 (+4) over 4 levels → 20 + 16 = 36.
     const char = makeChar({
@@ -110,6 +119,51 @@ describe("getMaxHp", () => {
     });
 
     expect(parseStats(char as any).hp.max).toBe(getMaxHp(char));
+  });
+});
+
+describe("species ability increases beside a background's (#22)", () => {
+  const ASI = [{ tagName: "__INITIAL_ASI" }];
+  const mod = (subType: string, value: number, componentId: number) => ({ type: "bonus", subType, value, componentId });
+  const sheet = (over: object) => makeChar({
+    baseHitPoints: 28, classes: [{ level: 5 }], stats: [{ id: 3, value: 14 }], ...over,
+  } as any);
+  const hillDwarf = {
+    race: { racialTraits: [{ definition: { id: 68, categories: ASI } }, { definition: { id: 70, categories: [] } }] },
+    modifiers: { race: [mod("constitution-score", 2, 68), mod("hit-points-per-level", 1, 70)] },
+  };
+  const tiefling = {   // the increase comes from an option chosen on the tagged trait
+    race: { racialTraits: [{ definition: { id: 13856166, categories: ASI } }] },
+    options: { race: [{ componentId: 13856166, definition: { id: 3727555 } }] },
+    modifiers: { race: [mod("constitution-score", 2, 3727555)] },
+  };
+  const feats = [{ definition: { id: 1789139, categories: ASI } }];
+
+  // Max HP as D&D Beyond's own party snapshot gave it for these builds.
+  it.each([
+    ["2014 species, no increases from the background", hillDwarf, 48],
+    ["2014 species, background brings its own", { ...hillDwarf, feats }, 43],
+    ["2024 species, no increases from the background", tiefling, 43],
+    ["2024 species, background brings its own", { ...tiefling, feats }, 38],
+  ])("%s", (_what, over, hp) => {
+    expect(getMaxHp(sheet(over))).toBe(hp);
+    expect(parseStats(sheet(over) as any).hp.max).toBe(hp);
+  });
+
+  it("keeps species score bonuses that are not the starting increases", () => {
+    const other = { race: hillDwarf.race, feats, modifiers: { race: [mod("constitution-score", 2, 999)] } };
+    expect(getMaxHp(sheet(other))).toBe(43);
+  });
+});
+
+describe("hit-points-per-level", () => {
+  const perLevel = (componentId: number, value = 1) => ({ type: "bonus", subType: "hit-points-per-level", value, componentId });
+  const classes = [{ level: 3, classFeatures: [{ definition: { id: 50 } }] }, { level: 2, classFeatures: [] }] as any;
+
+  it("a feat counts every level; a class feature counts its own class's", () => {
+    const base = { baseHitPoints: 20, classes, stats: [{ id: 3, value: 10 }] };
+    expect(getMaxHp(makeChar({ ...base, modifiers: { feat: [perLevel(1, 2)] } }))).toBe(30);
+    expect(getMaxHp(makeChar({ ...base, modifiers: { class: [perLevel(50)] } }))).toBe(23);
   });
 });
 
